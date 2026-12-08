@@ -1,0 +1,70 @@
+import json
+from dataclasses import FrozenInstanceError
+from datetime import UTC, datetime, timedelta
+from random import Random
+from uuid import UUID
+
+import pytest
+
+from streaming_platform.events import PurchaseEvent, make_purchase_event
+
+
+def test_purchase_serializes_expected_contract():
+    fields = {
+        "event_id": "6ed9e2dd-0608-4547-bfba-08400cc95d5a",
+        "event_type": "purchase",
+        "user_id": 42,
+        "amount": 150,
+        "timestamp": "2026-01-01T00:00:00+00:00",
+    }
+    event = PurchaseEvent(**fields)
+
+    assert event.to_dict() == fields
+    assert json.loads(json.dumps(event.to_dict())) == fields
+
+
+def test_purchase_event_is_immutable():
+    event = make_purchase_event(Random(7))
+
+    with pytest.raises(FrozenInstanceError):
+        event.amount = 0
+
+
+def test_serialized_dictionary_is_independent_of_event():
+    event = make_purchase_event(Random(7))
+    original_amount = event.amount
+    serialized = event.to_dict()
+    serialized["amount"] = 0
+
+    assert event.amount == original_amount
+    assert event.to_dict()["amount"] == original_amount
+
+
+@pytest.mark.parametrize("seed", [0, 7, 42])
+def test_factory_creates_purchase_fields_in_range(seed):
+    event = make_purchase_event(Random(seed))
+
+    assert isinstance(event, PurchaseEvent)
+    assert event.event_type == "purchase"
+    assert type(event.user_id) is int
+    assert 1 <= event.user_id <= 1000
+    assert type(event.amount) is int
+    assert 10 <= event.amount <= 500
+
+
+def test_factory_assigns_unique_uuid4_identifiers():
+    events = [make_purchase_event() for _ in range(20)]
+    identifiers = [UUID(event.event_id) for event in events]
+
+    assert all(identifier.version == 4 for identifier in identifiers)
+    assert len(set(identifiers)) == len(events)
+
+
+def test_factory_records_current_utc_timestamp():
+    before = datetime.now(UTC)
+    event = make_purchase_event()
+    after = datetime.now(UTC)
+    timestamp = datetime.fromisoformat(event.timestamp)
+
+    assert timestamp.utcoffset() == timedelta(0)
+    assert before <= timestamp <= after

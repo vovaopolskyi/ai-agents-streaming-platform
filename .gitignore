@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+.pytest_cache/
+pytest-cache-files-*/
+.ruff_cache/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+# Keep local plans private; publish the architecture decision with the code.
+/docs/*
+!/docs/ARCHITECTURE.md
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
+*.log
