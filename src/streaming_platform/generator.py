@@ -1,31 +1,104 @@
 """CLI that generates newline-delimited synthetic JSON events."""
 import argparse
-import json
 import time
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from random import Random
 
-from streaming_platform.events import make_purchase_event
+from streaming_platform.config import (
+    GeneratorConfig,
+    parse_event_types,
+    validate_generator_inputs,
+)
+from streaming_platform.events import Clock, make_event
+from streaming_platform.writer import write_ndjson
 
 
-def generate(count: int, interval: float = 0.0, seed: int | None = None):
-    if count < 0 or interval < 0:
-        raise ValueError("count and interval must be non-negative")
-    rng = Random(seed)
+def generate(
+    count: int,
+    interval: float = 0.0,
+    seed: int | None = None,
+    clock: Clock | None = None,
+    event_types: Sequence[str] | None = None,
+):
+    selected_types = validate_generator_inputs(
+        count=count,
+        interval=interval,
+        event_types=("purchase",) if event_types is None else event_types,
+    )
+
+    rng = Random(seed) if seed is not None else None
+    choice_rng = rng if rng is not None else Random()
     for index in range(count):
         if index and interval:
             time.sleep(interval)
-        yield make_purchase_event(rng).to_dict()
+        event_type = (
+            selected_types[0]
+            if len(selected_types) == 1
+            else choice_rng.choice(selected_types)
+        )
+        yield make_event(event_type, rng=rng, clock=clock).to_dict()
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Generate synthetic purchase events")
-    parser.add_argument("--count", type=int, default=5)
-    parser.add_argument("--interval", type=float, default=0.0)
-    parser.add_argument("--seed", type=int, default=None)
-    args = parser.parse_args()
+def generate_from_config(config: GeneratorConfig, clock: Clock | None = None):
+    """Yield synthetic events according to a GeneratorConfig instance."""
+    return generate(
+        count=config.count,
+        interval=config.interval,
+        seed=config.seed,
+        clock=clock,
+        event_types=config.event_types,
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Create the CLI argument parser for the synthetic event generator."""
+    parser = argparse.ArgumentParser(description="Generate synthetic streaming events")
+    parser.add_argument("--count", type=int, default=None, help="Number of events to emit")
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=None,
+        help="Delay in seconds between emitted events",
+    )
+    parser.add_argument("--seed", type=int, default=None, help="Random seed for reproducibility")
+    parser.add_argument(
+        "--event-types",
+        type=parse_event_types,
+        default=None,
+        help="Comma-separated event types (purchase,click,view) or 'all'",
+    )
+    parser.add_argument(
+        "--output",
+        "-o",
+        type=Path,
+        default=None,
+        help="Output NDJSON file path (defaults to stdout)",
+    )
+    return parser
+
+
+def resolve_config(
+    args: argparse.Namespace,
+    environ: Mapping[str, str] | None = None,
+) -> GeneratorConfig:
+    """Merge environment settings with explicit CLI flags."""
+    env_config = GeneratorConfig.from_env(environ)
+    return GeneratorConfig(
+        count=env_config.count if args.count is None else args.count,
+        interval=env_config.interval if args.interval is None else args.interval,
+        seed=env_config.seed if args.seed is None else args.seed,
+        event_types=env_config.event_types if args.event_types is None else args.event_types,
+        output_path=env_config.output_path if args.output is None else args.output,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = build_parser()
+    args = parser.parse_args(argv)
     try:
-        for event in generate(args.count, args.interval, args.seed):
-            print(json.dumps(event))
+        config = resolve_config(args)
+        write_ndjson(generate_from_config(config), destination=config.output_path)
     except ValueError as exc:
         parser.error(str(exc))
 
