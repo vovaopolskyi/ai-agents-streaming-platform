@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from streaming_platform.generator import generate
+from streaming_platform.generator import build_parser, generate, resolve_config
 
 
 def test_generates_requested_count():
@@ -112,3 +112,43 @@ def test_cli_emits_requested_number_of_json_events(count):
     events = [json.loads(line) for line in result.stdout.splitlines()]
     assert len(events) == count
     assert all(event["event_type"] == "purchase" for event in events)
+
+
+def test_cli_flags_override_environment_settings(tmp_path):
+    parser = build_parser()
+    output_file = tmp_path / "cli.ndjson"
+    args = parser.parse_args(
+        ["--count", "2", "--event-types", "click,view", "--output", str(output_file)]
+    )
+    config = resolve_config(
+        args,
+        environ={
+            "GENERATOR_COUNT": "99",
+            "GENERATOR_SEED": "7",
+            "GENERATOR_EVENT_TYPES": "purchase",
+        },
+    )
+
+    assert config.count == 2
+    assert config.seed == 7
+    assert config.event_types == ("click", "view")
+    assert config.output_path == output_file
+
+
+def test_cli_rejects_invalid_event_type():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "streaming_platform.generator",
+            "--event-types",
+            "invalid_type",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 2
+    assert "Unsupported event types" in result.stderr
