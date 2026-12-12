@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from datetime import UTC, datetime
 
 import pytest
 
@@ -9,6 +10,26 @@ from streaming_platform.generator import generate
 
 def test_generates_requested_count():
     assert len(list(generate(3, seed=7))) == 3
+
+
+def test_generate_is_reproducible_with_seed():
+    fixed_time = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+    first = list(generate(4, seed=99, clock=lambda: fixed_time))
+    second = list(generate(4, seed=99, clock=lambda: fixed_time))
+    different = list(generate(4, seed=100, clock=lambda: fixed_time))
+
+    assert first == second
+    assert first != different
+
+
+def test_seeded_generate_keeps_stable_ids_and_payloads_with_live_clock():
+    first = list(generate(3, seed=7))
+    second = list(generate(3, seed=7))
+
+    for left, right in zip(first, second, strict=True):
+        assert left["event_id"] == right["event_id"]
+        assert left["user_id"] == right["user_id"]
+        assert left["amount"] == right["amount"]
 
 
 def test_event_shape_and_range():

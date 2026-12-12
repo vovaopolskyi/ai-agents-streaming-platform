@@ -68,3 +68,20 @@ def test_factory_records_current_utc_timestamp():
 
     assert timestamp.utcoffset() == timedelta(0)
     assert before <= timestamp <= after
+
+
+def test_seeded_factory_produces_reproducible_uuid4_and_values():
+    fixed_time = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    first = make_purchase_event(Random(42), clock=lambda: fixed_time)
+    second = make_purchase_event(Random(42), clock=lambda: fixed_time)
+
+    assert first == second
+    assert UUID(first.event_id).version == 4
+    assert first.timestamp == "2026-01-01T12:00:00+00:00"
+
+
+def test_factory_rejects_naive_clock_datetime():
+    naive_time = datetime(2026, 1, 1, 12, 0)
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        make_purchase_event(Random(1), clock=lambda: naive_time)

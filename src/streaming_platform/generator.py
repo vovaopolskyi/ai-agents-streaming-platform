@@ -4,17 +4,22 @@ import json
 import time
 from random import Random
 
-from streaming_platform.events import make_purchase_event
+from streaming_platform.events import Clock, make_purchase_event
 
 
-def generate(count: int, interval: float = 0.0, seed: int | None = None):
+def generate(
+    count: int,
+    interval: float = 0.0,
+    seed: int | None = None,
+    clock: Clock | None = None,
+):
     if count < 0 or interval < 0:
         raise ValueError("count and interval must be non-negative")
-    rng = Random(seed)
+    rng = Random(seed) if seed is not None else None
     for index in range(count):
         if index and interval:
             time.sleep(interval)
-        yield make_purchase_event(rng).to_dict()
+        yield make_purchase_event(rng=rng, clock=clock).to_dict()
 
 
 def main():
