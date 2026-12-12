@@ -63,6 +63,13 @@ def test_generate_rejects_empty_or_unsupported_event_types():
         list(generate(1, event_types=("unknown",)))
 
 
+def test_generate_supports_mixed_event_types():
+    events = list(generate(20, seed=123, event_types=("purchase", "click", "view")))
+    seen_types = {event["event_type"] for event in events}
+
+    assert seen_types == {"purchase", "click", "view"}
+
+
 @pytest.mark.parametrize(
     ("count", "interval", "expected"),
     [

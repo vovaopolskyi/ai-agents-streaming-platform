@@ -9,12 +9,15 @@ import pytest
 from streaming_platform.events import (
     CLICK_ELEMENTS,
     CLICK_PAGES,
+    EVENT_PAGES,
     SUPPORTED_EVENT_TYPES,
     ClickEvent,
     PurchaseEvent,
+    ViewEvent,
     make_click_event,
     make_event,
     make_purchase_event,
+    make_view_event,
 )
 
 
@@ -97,10 +100,10 @@ def test_factory_rejects_naive_clock_datetime():
 
 
 def test_make_event_dispatches_supported_and_rejects_unknown_types():
-    assert "purchase" in SUPPORTED_EVENT_TYPES
-    assert "click" in SUPPORTED_EVENT_TYPES
+    assert SUPPORTED_EVENT_TYPES == ("purchase", "click", "view")
     assert isinstance(make_event("purchase", Random(7)), PurchaseEvent)
     assert isinstance(make_event("click", Random(7)), ClickEvent)
+    assert isinstance(make_event("view", Random(7)), ViewEvent)
 
     with pytest.raises(ValueError, match="Unsupported event type"):
         make_event("refund")
@@ -118,3 +121,17 @@ def test_click_event_schema_and_factory():
     assert event.to_dict()["event_type"] == "click"
     with pytest.raises(FrozenInstanceError):
         event.page = "/other"
+
+
+def test_view_event_schema_and_factory():
+    fixed_time = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    event = make_view_event(Random(13), clock=lambda: fixed_time)
+
+    assert isinstance(event, ViewEvent)
+    assert event.event_type == "view"
+    assert 1 <= event.user_id <= 1000
+    assert event.page in EVENT_PAGES
+    assert 100 <= event.duration_ms <= 60_000
+    assert event.to_dict()["event_type"] == "view"
+    with pytest.raises(FrozenInstanceError):
+        event.duration_ms = 0

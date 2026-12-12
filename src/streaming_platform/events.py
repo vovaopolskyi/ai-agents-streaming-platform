@@ -23,7 +23,8 @@ class StreamEvent(Protocol):
 EventFactory = Callable[[Random | None, Clock | None], StreamEvent]
 
 
-CLICK_PAGES = ("/home", "/catalog", "/product", "/cart", "/checkout")
+EVENT_PAGES = ("/home", "/catalog", "/product", "/cart", "/checkout")
+CLICK_PAGES = EVENT_PAGES
 CLICK_ELEMENTS = ("buy_button", "nav_link", "search_bar", "banner", "add_to_cart")
 
 
@@ -46,6 +47,19 @@ class ClickEvent:
     user_id: int
     page: str
     element: str
+    timestamp: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class ViewEvent:
+    event_id: str
+    event_type: str
+    user_id: int
+    page: str
+    duration_ms: int
     timestamp: str
 
     def to_dict(self) -> dict:
@@ -103,14 +117,28 @@ def make_click_event(
     common, value_rng = _common_fields("click", rng, clock)
     return ClickEvent(
         **common,
-        page=value_rng.choice(CLICK_PAGES),
+        page=value_rng.choice(EVENT_PAGES),
         element=value_rng.choice(CLICK_ELEMENTS),
+    )
+
+
+def make_view_event(
+    rng: Random | None = None,
+    clock: Clock | None = None,
+) -> ViewEvent:
+    """Create a synthetic page-view event with optional deterministic RNG and clock."""
+    common, value_rng = _common_fields("view", rng, clock)
+    return ViewEvent(
+        **common,
+        page=value_rng.choice(EVENT_PAGES),
+        duration_ms=value_rng.randint(100, 60_000),
     )
 
 
 EVENT_FACTORIES: dict[str, EventFactory] = {
     "purchase": make_purchase_event,
     "click": make_click_event,
+    "view": make_view_event,
 }
 SUPPORTED_EVENT_TYPES: tuple[str, ...] = tuple(EVENT_FACTORIES)
 
