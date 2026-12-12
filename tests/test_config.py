@@ -81,3 +81,25 @@ def test_config_from_env_supports_all_keyword_and_empty_optionals():
 def test_config_from_env_rejects_malformed_numbers(env, message):
     with pytest.raises(ValueError, match=message):
         GeneratorConfig.from_env(env)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"count": -1}, "count must be a non-negative integer"),
+        ({"count": True}, "count must be a non-negative integer"),
+        ({"interval": -0.5}, "interval must be a finite non-negative number"),
+        ({"interval": float("nan")}, "interval must be a finite non-negative number"),
+        ({"interval": float("inf")}, "interval must be a finite non-negative number"),
+        ({"event_types": ()}, "event_types must not be empty"),
+        ({"event_types": ("purchase", "bogus")}, "Unsupported event types"),
+    ],
+)
+def test_config_validation_rejects_invalid_inputs(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        GeneratorConfig(**kwargs)
+
+
+def test_config_validation_rejects_directory_output_path(tmp_path):
+    with pytest.raises(ValueError, match="existing directory"):
+        GeneratorConfig(output_path=tmp_path)

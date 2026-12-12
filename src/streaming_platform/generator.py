@@ -5,8 +5,8 @@ import time
 from collections.abc import Sequence
 from random import Random
 
-from streaming_platform.config import GeneratorConfig
-from streaming_platform.events import SUPPORTED_EVENT_TYPES, Clock, make_event
+from streaming_platform.config import GeneratorConfig, validate_generator_inputs
+from streaming_platform.events import Clock, make_event
 
 
 def generate(
@@ -16,15 +16,11 @@ def generate(
     clock: Clock | None = None,
     event_types: Sequence[str] | None = None,
 ):
-    if count < 0 or interval < 0:
-        raise ValueError("count and interval must be non-negative")
-    selected_types = tuple(event_types) if event_types is not None else ("purchase",)
-    if not selected_types:
-        raise ValueError("event_types must not be empty")
-    unsupported = [item for item in selected_types if item not in SUPPORTED_EVENT_TYPES]
-    if unsupported:
-        supported = ", ".join(SUPPORTED_EVENT_TYPES)
-        raise ValueError(f"Unsupported event types {unsupported!r}; expected one of: {supported}")
+    selected_types = validate_generator_inputs(
+        count=count,
+        interval=interval,
+        event_types=("purchase",) if event_types is None else event_types,
+    )
 
     rng = Random(seed) if seed is not None else None
     choice_rng = rng if rng is not None else Random()

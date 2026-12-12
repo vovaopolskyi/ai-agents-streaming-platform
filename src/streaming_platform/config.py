@@ -1,10 +1,40 @@
 """Configuration model for synthetic event generation."""
+import math
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from streaming_platform.events import SUPPORTED_EVENT_TYPES
+
+
+def validate_generator_inputs(
+    count: int,
+    interval: float,
+    event_types: Sequence[str],
+    output_path: Path | None = None,
+) -> tuple[str, ...]:
+    """Validate generator inputs and return normalized event types."""
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise ValueError("count must be a non-negative integer")
+    if isinstance(interval, bool) or not math.isfinite(interval) or interval < 0:
+        raise ValueError("interval must be a finite non-negative number")
+
+    normalized_types = tuple(event_types)
+    if not normalized_types:
+        raise ValueError("event_types must not be empty")
+    unsupported = [item for item in normalized_types if item not in SUPPORTED_EVENT_TYPES]
+    if unsupported:
+        supported = ", ".join(SUPPORTED_EVENT_TYPES)
+        raise ValueError(f"Unsupported event types {unsupported!r}; expected one of: {supported}")
+
+    if output_path is not None:
+        if not str(output_path).strip():
+            raise ValueError("output_path must not be empty")
+        if output_path.exists() and output_path.is_dir():
+            raise ValueError(f"output_path points to an existing directory: {output_path}")
+
+    return normalized_types
 
 
 def parse_event_types(raw: str) -> tuple[str, ...]:
@@ -38,6 +68,15 @@ class GeneratorConfig:
     seed: int | None = None
     event_types: tuple[str, ...] = ("purchase",)
     output_path: Path | None = None
+
+    def __post_init__(self) -> None:
+        normalized_types = validate_generator_inputs(
+            count=self.count,
+            interval=self.interval,
+            event_types=self.event_types,
+            output_path=self.output_path,
+        )
+        object.__setattr__(self, "event_types", normalized_types)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "GeneratorConfig":
