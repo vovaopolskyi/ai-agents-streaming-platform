@@ -23,12 +23,29 @@ class StreamEvent(Protocol):
 EventFactory = Callable[[Random | None, Clock | None], StreamEvent]
 
 
+CLICK_PAGES = ("/home", "/catalog", "/product", "/cart", "/checkout")
+CLICK_ELEMENTS = ("buy_button", "nav_link", "search_bar", "banner", "add_to_cart")
+
+
 @dataclass(frozen=True)
 class PurchaseEvent:
     event_id: str
     event_type: str
     user_id: int
     amount: int
+    timestamp: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class ClickEvent:
+    event_id: str
+    event_type: str
+    user_id: int
+    page: str
+    element: str
     timestamp: str
 
     def to_dict(self) -> dict:
@@ -50,23 +67,50 @@ def _format_timestamp(clock: Clock | None) -> str:
     return now.astimezone(UTC).isoformat()
 
 
+def _common_fields(
+    event_type: str,
+    rng: Random | None,
+    clock: Clock | None,
+) -> tuple[dict[str, str | int], Random]:
+    """Build shared event fields and return them alongside the active RNG."""
+    value_rng = rng if rng is not None else Random()
+    fields: dict[str, str | int] = {
+        "event_id": _next_event_id(rng),
+        "event_type": event_type,
+        "user_id": value_rng.randint(1, 1000),
+        "timestamp": _format_timestamp(clock),
+    }
+    return fields, value_rng
+
+
 def make_purchase_event(
     rng: Random | None = None,
     clock: Clock | None = None,
 ) -> PurchaseEvent:
     """Create a synthetic purchase event with optional deterministic RNG and clock."""
-    value_rng = rng if rng is not None else Random()
+    common, value_rng = _common_fields("purchase", rng, clock)
     return PurchaseEvent(
-        event_id=_next_event_id(rng),
-        event_type="purchase",
-        user_id=value_rng.randint(1, 1000),
+        **common,
         amount=value_rng.randint(10, 500),
-        timestamp=_format_timestamp(clock),
+    )
+
+
+def make_click_event(
+    rng: Random | None = None,
+    clock: Clock | None = None,
+) -> ClickEvent:
+    """Create a synthetic click event with optional deterministic RNG and clock."""
+    common, value_rng = _common_fields("click", rng, clock)
+    return ClickEvent(
+        **common,
+        page=value_rng.choice(CLICK_PAGES),
+        element=value_rng.choice(CLICK_ELEMENTS),
     )
 
 
 EVENT_FACTORIES: dict[str, EventFactory] = {
     "purchase": make_purchase_event,
+    "click": make_click_event,
 }
 SUPPORTED_EVENT_TYPES: tuple[str, ...] = tuple(EVENT_FACTORIES)
 

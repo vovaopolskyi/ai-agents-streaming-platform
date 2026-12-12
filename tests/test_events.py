@@ -7,8 +7,12 @@ from uuid import UUID
 import pytest
 
 from streaming_platform.events import (
+    CLICK_ELEMENTS,
+    CLICK_PAGES,
     SUPPORTED_EVENT_TYPES,
+    ClickEvent,
     PurchaseEvent,
+    make_click_event,
     make_event,
     make_purchase_event,
 )
@@ -94,8 +98,23 @@ def test_factory_rejects_naive_clock_datetime():
 
 def test_make_event_dispatches_supported_and_rejects_unknown_types():
     assert "purchase" in SUPPORTED_EVENT_TYPES
-    event = make_event("purchase", Random(7))
-    assert isinstance(event, PurchaseEvent)
+    assert "click" in SUPPORTED_EVENT_TYPES
+    assert isinstance(make_event("purchase", Random(7)), PurchaseEvent)
+    assert isinstance(make_event("click", Random(7)), ClickEvent)
 
     with pytest.raises(ValueError, match="Unsupported event type"):
         make_event("refund")
+
+
+def test_click_event_schema_and_factory():
+    fixed_time = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    event = make_click_event(Random(11), clock=lambda: fixed_time)
+
+    assert isinstance(event, ClickEvent)
+    assert event.event_type == "click"
+    assert 1 <= event.user_id <= 1000
+    assert event.page in CLICK_PAGES
+    assert event.element in CLICK_ELEMENTS
+    assert event.to_dict()["event_type"] == "click"
+    with pytest.raises(FrozenInstanceError):
+        event.page = "/other"
