@@ -2,9 +2,10 @@
 import argparse
 import json
 import time
+from collections.abc import Sequence
 from random import Random
 
-from streaming_platform.events import Clock, make_purchase_event
+from streaming_platform.events import SUPPORTED_EVENT_TYPES, Clock, make_event
 
 
 def generate(
@@ -12,14 +13,29 @@ def generate(
     interval: float = 0.0,
     seed: int | None = None,
     clock: Clock | None = None,
+    event_types: Sequence[str] | None = None,
 ):
     if count < 0 or interval < 0:
         raise ValueError("count and interval must be non-negative")
+    selected_types = tuple(event_types) if event_types is not None else ("purchase",)
+    if not selected_types:
+        raise ValueError("event_types must not be empty")
+    unsupported = [item for item in selected_types if item not in SUPPORTED_EVENT_TYPES]
+    if unsupported:
+        supported = ", ".join(SUPPORTED_EVENT_TYPES)
+        raise ValueError(f"Unsupported event types {unsupported!r}; expected one of: {supported}")
+
     rng = Random(seed) if seed is not None else None
+    choice_rng = rng if rng is not None else Random()
     for index in range(count):
         if index and interval:
             time.sleep(interval)
-        yield make_purchase_event(rng=rng, clock=clock).to_dict()
+        event_type = (
+            selected_types[0]
+            if len(selected_types) == 1
+            else choice_rng.choice(selected_types)
+        )
+        yield make_event(event_type, rng=rng, clock=clock).to_dict()
 
 
 def main():

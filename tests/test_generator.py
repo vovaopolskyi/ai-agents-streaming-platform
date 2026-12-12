@@ -55,6 +55,14 @@ def test_invalid_interval():
         list(generate(1, interval=-0.1))
 
 
+def test_generate_rejects_empty_or_unsupported_event_types():
+    with pytest.raises(ValueError, match="must not be empty"):
+        list(generate(1, event_types=()))
+
+    with pytest.raises(ValueError, match="Unsupported event types"):
+        list(generate(1, event_types=("unknown",)))
+
+
 @pytest.mark.parametrize(
     ("count", "interval", "expected"),
     [

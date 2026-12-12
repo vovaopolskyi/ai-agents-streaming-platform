@@ -3,9 +3,24 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from random import Random
+from typing import Protocol
 from uuid import UUID, uuid4
 
 Clock = Callable[[], datetime]
+
+
+class StreamEvent(Protocol):
+    """Protocol implemented by all generated synthetic events."""
+
+    event_id: str
+    event_type: str
+    user_id: int
+    timestamp: str
+
+    def to_dict(self) -> dict: ...
+
+
+EventFactory = Callable[[Random | None, Clock | None], StreamEvent]
 
 
 @dataclass(frozen=True)
@@ -48,3 +63,22 @@ def make_purchase_event(
         amount=value_rng.randint(10, 500),
         timestamp=_format_timestamp(clock),
     )
+
+
+EVENT_FACTORIES: dict[str, EventFactory] = {
+    "purchase": make_purchase_event,
+}
+SUPPORTED_EVENT_TYPES: tuple[str, ...] = tuple(EVENT_FACTORIES)
+
+
+def make_event(
+    event_type: str,
+    rng: Random | None = None,
+    clock: Clock | None = None,
+) -> StreamEvent:
+    """Create a synthetic event for a supported event_type."""
+    factory = EVENT_FACTORIES.get(event_type)
+    if factory is None:
+        supported = ", ".join(SUPPORTED_EVENT_TYPES)
+        raise ValueError(f"Unsupported event type {event_type!r}; expected one of: {supported}")
+    return factory(rng, clock)

@@ -6,7 +6,12 @@ from uuid import UUID
 
 import pytest
 
-from streaming_platform.events import PurchaseEvent, make_purchase_event
+from streaming_platform.events import (
+    SUPPORTED_EVENT_TYPES,
+    PurchaseEvent,
+    make_event,
+    make_purchase_event,
+)
 
 
 def test_purchase_serializes_expected_contract():
@@ -85,3 +90,12 @@ def test_factory_rejects_naive_clock_datetime():
 
     with pytest.raises(ValueError, match="timezone-aware"):
         make_purchase_event(Random(1), clock=lambda: naive_time)
+
+
+def test_make_event_dispatches_supported_and_rejects_unknown_types():
+    assert "purchase" in SUPPORTED_EVENT_TYPES
+    event = make_event("purchase", Random(7))
+    assert isinstance(event, PurchaseEvent)
+
+    with pytest.raises(ValueError, match="Unsupported event type"):
+        make_event("refund")
