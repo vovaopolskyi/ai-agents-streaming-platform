@@ -3,9 +3,10 @@
 A learning project for generating synthetic e-commerce events and, eventually,
 diagnosing a streaming pipeline with an AI assistant.
 
-The current implementation is a local Python package that writes purchase events
-as newline-delimited JSON to standard output. Kafka, Flink, object storage,
-monitoring, and AI integrations are future components.
+The current implementation is a local Python package that generates synthetic
+e-commerce events (`purchase`, `click`, and `view`) as newline-delimited JSON to
+standard output or an output file. Kafka, Flink, object storage, monitoring, and
+AI integrations are future components.
 
 ## Repository structure
 
@@ -13,15 +14,17 @@ monitoring, and AI integrations are future components.
 .
 |-- src/streaming_platform/
 |   |-- __init__.py          # Package marker
-|   |-- events.py            # PurchaseEvent dataclass and event factory
-|   `-- generator.py         # Iterator and command-line interface
+|   |-- config.py            # GeneratorConfig, env loading, and input validation
+|   |-- events.py            # Purchase, click, and view event schemas and factories
+|   |-- generator.py         # Event stream iterator and CLI entrypoint
+|   `-- writer.py            # NDJSON output writer for stdout or files
 |-- tests/
-|   `-- test_*.py            # Event and generator checks
+|   `-- test_*.py            # Event, config, writer, and generator checks
 |-- .github/workflows/
 |   `-- python-ci.yml        # Install, tests, and lint on pushes and pull requests
 |-- docs/
 |   `-- ARCHITECTURE.md      # Initial architecture decision and planned pipeline
-|-- .env.example             # Example settings for future services
+|-- .env.example             # Example generator and future service settings
 |-- .gitignore               # Excludes environments, secrets, and local planning files
 |-- pyproject.toml           # Package metadata, dependencies, and tool configuration
 `-- README.md               # Project documentation
@@ -64,26 +67,54 @@ the editable installation command and reinstall after source changes.
 
 ## Event generation
 
-`PurchaseEvent` is a frozen dataclass. `make_purchase_event()` creates an event,
-and `to_dict()` returns its fields for JSON serialization. `generate()` yields
-one dictionary at a time; the CLI prints each dictionary on its own line.
+`PurchaseEvent`, `ClickEvent`, and `ViewEvent` are frozen dataclasses with
+`schema_version = "1.0"`. `make_event()` dispatches by `event_type`, and
+`to_dict()` returns fields for JSON serialization. `generate()` and
+`generate_from_config()` yield one dictionary at a time; `write_ndjson()` writes
+each dictionary on its own line to standard output or a file.
+
+Common fields across all event types:
 
 | Field | Generated value |
 | --- | --- |
-| `event_id` | Random UUID version 4, encoded as a string |
-| `event_type` | Always `purchase` |
+| `event_id` | UUID version 4 (deterministic when `--seed` is set) |
+| `event_type` | `purchase`, `click`, or `view` |
 | `user_id` | Integer from 1 through 1,000 |
-| `amount` | Integer from 10 through 500, in synthetic demo units |
 | `timestamp` | ISO 8601 creation time with UTC offset `+00:00` |
+| `schema_version` | Schema version string (`"1.0"`) |
 
-The CLI accepts:
+Type-specific fields:
 
-- `--count`: number of events, default `5`; `0` produces no output.
-- `--interval`: delay in seconds between events, default `0`; no final delay.
-- `--seed`: optional integer that repeats the generated user IDs and amounts.
+- `purchase`: `amount` (integer from `10` through `500`, in synthetic demo units)
+- `click`: `page` (e.g. `/home`, `/catalog`, `/product`, `/cart`, `/checkout`), `element` (e.g. `buy_button`, `nav_link`, `search_bar`, `banner`, `add_to_cart`)
+- `view`: `page` (same synthetic paths), `duration_ms` (integer from `100` through `60,000`)
 
-Negative counts or intervals are rejected. UUIDs and timestamps remain new on
-each run, even with the same seed. Amounts have no currency or real payment meaning.
+The CLI accepts (and overrides matching `GENERATOR_*` environment variables):
+
+- `--count` (`GENERATOR_COUNT`): number of events, default `5`; `0` produces no output.
+- `--interval` (`GENERATOR_INTERVAL`): delay in seconds between events, default `0`; no final delay.
+- `--seed` (`GENERATOR_SEED`): optional integer that makes `event_id`, event type selection, and payload values reproducible.
+- `--event-types` (`GENERATOR_EVENT_TYPES`): comma-separated types (e.g. `purchase,click,view`) or `all`; default `purchase`.
+- `--output`, `-o` (`GENERATOR_OUTPUT_PATH`): optional NDJSON file path (creates parent directories); defaults to standard output.
+
+Negative counts, negative or non-finite intervals, unknown event types, and
+directory output paths are rejected. Timestamps reflect current UTC time on
+each run unless a custom `clock` is supplied in Python code. Amounts have no
+currency or real payment meaning.
+
+### Generator examples
+
+Generate 10 mixed events reproducibly into an NDJSON file:
+
+```powershell
+.\.venv\Scripts\python.exe -m streaming_platform.generator --count 10 --seed 42 --event-types all --output data/sample_events.ndjson
+```
+
+Configure defaults with environment variables and override count on the CLI:
+
+```bash
+GENERATOR_EVENT_TYPES="click,view" GENERATOR_SEED="7" .venv/bin/python -m streaming_platform.generator --count 5
+```
 
 ## Architecture decision
 
@@ -130,10 +161,11 @@ Those integration criteria have not been demonstrated by this local generator.
 
 ## Current limitations
 
-Only purchase events and standard output are supported. Events are not persisted
-or sent to a broker. The example environment file documents future connection
-settings; the generator does not read it. There is no input-event parser,
-streaming job, diagnostic assistant, or deployment automation yet.
+Events can be emitted to standard output or local NDJSON files, but are not yet
+sent to a broker or validated on ingestion. `.env.example` documents generator
+and future service settings; the generator reads `GENERATOR_*` variables only.
+There is no input-event parser, streaming job, diagnostic assistant, or
+deployment automation yet.
 
 Exactly-once processing is an unverified target for a future source/sink
 configuration. Use synthetic data only and keep real credentials outside Git.
