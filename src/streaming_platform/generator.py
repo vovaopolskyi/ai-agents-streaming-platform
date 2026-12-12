@@ -5,6 +5,7 @@ import time
 from collections.abc import Sequence
 from random import Random
 
+from streaming_platform.config import GeneratorConfig
 from streaming_platform.events import SUPPORTED_EVENT_TYPES, Clock, make_event
 
 
@@ -36,6 +37,17 @@ def generate(
             else choice_rng.choice(selected_types)
         )
         yield make_event(event_type, rng=rng, clock=clock).to_dict()
+
+
+def generate_from_config(config: GeneratorConfig, clock: Clock | None = None):
+    """Yield synthetic events according to a GeneratorConfig instance."""
+    return generate(
+        count=config.count,
+        interval=config.interval,
+        seed=config.seed,
+        clock=clock,
+        event_types=config.event_types,
+    )
 
 
 def main():
