@@ -7,6 +7,7 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 Clock = Callable[[], datetime]
+SCHEMA_VERSION = "1.0"
 
 
 class StreamEvent(Protocol):
@@ -16,6 +17,7 @@ class StreamEvent(Protocol):
     event_type: str
     user_id: int
     timestamp: str
+    schema_version: str
 
     def to_dict(self) -> dict: ...
 
@@ -35,6 +37,7 @@ class PurchaseEvent:
     user_id: int
     amount: int
     timestamp: str
+    schema_version: str = SCHEMA_VERSION
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -48,6 +51,7 @@ class ClickEvent:
     page: str
     element: str
     timestamp: str
+    schema_version: str = SCHEMA_VERSION
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -61,6 +65,7 @@ class ViewEvent:
     page: str
     duration_ms: int
     timestamp: str
+    schema_version: str = SCHEMA_VERSION
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -93,6 +98,7 @@ def _common_fields(
         "event_type": event_type,
         "user_id": value_rng.randint(1, 1000),
         "timestamp": _format_timestamp(clock),
+        "schema_version": SCHEMA_VERSION,
     }
     return fields, value_rng
 

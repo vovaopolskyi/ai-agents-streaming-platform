@@ -10,6 +10,7 @@ from streaming_platform.events import (
     CLICK_ELEMENTS,
     CLICK_PAGES,
     EVENT_PAGES,
+    SCHEMA_VERSION,
     SUPPORTED_EVENT_TYPES,
     ClickEvent,
     PurchaseEvent,
@@ -28,6 +29,7 @@ def test_purchase_serializes_expected_contract():
         "user_id": 42,
         "amount": 150,
         "timestamp": "2026-01-01T00:00:00+00:00",
+        "schema_version": SCHEMA_VERSION,
     }
     event = PurchaseEvent(**fields)
 
@@ -135,3 +137,11 @@ def test_view_event_schema_and_factory():
     assert event.to_dict()["event_type"] == "view"
     with pytest.raises(FrozenInstanceError):
         event.duration_ms = 0
+
+
+@pytest.mark.parametrize("event_type", SUPPORTED_EVENT_TYPES)
+def test_all_generated_events_include_schema_version(event_type):
+    event = make_event(event_type, Random(7))
+
+    assert event.schema_version == SCHEMA_VERSION
+    assert event.to_dict()["schema_version"] == SCHEMA_VERSION
