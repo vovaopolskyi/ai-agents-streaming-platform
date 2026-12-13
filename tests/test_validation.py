@@ -108,3 +108,34 @@ def test_parse_event_rejects_invalid_view_duration(bad_duration):
     payload = make_view_event(Random(7)).to_dict()
     with pytest.raises(EventValidationError, match="'duration_ms'"):
         parse_event({**payload, "duration_ms": bad_duration})
+
+
+@pytest.mark.parametrize(
+    ("raw_ts", "expected_utc"),
+    [
+        ("2026-01-01T12:00:00+00:00", "2026-01-01T12:00:00+00:00"),
+        ("2026-01-01T12:00:00Z", "2026-01-01T12:00:00+00:00"),
+        ("2026-01-01T14:00:00+02:00", "2026-01-01T12:00:00+00:00"),
+    ],
+)
+def test_parse_event_normalizes_valid_timezone_aware_timestamps(raw_ts, expected_utc):
+    payload = make_purchase_event(Random(7)).to_dict()
+    parsed = parse_event({**payload, "timestamp": raw_ts})
+
+    assert parsed.timestamp == expected_utc
+
+
+@pytest.mark.parametrize(
+    ("bad_ts", "message"),
+    [
+        ("2026-01-01T12:00:00", "timezone information"),
+        ("2026-01-01", "timezone information"),
+        ("not-a-timestamp", "valid ISO 8601 timestamp"),
+        ("   ", "non-empty string"),
+        (1700000000, "non-empty string"),
+    ],
+)
+def test_parse_event_rejects_invalid_timestamps(bad_ts, message):
+    payload = make_purchase_event(Random(7)).to_dict()
+    with pytest.raises(EventValidationError, match=message):
+        parse_event({**payload, "timestamp": bad_ts})

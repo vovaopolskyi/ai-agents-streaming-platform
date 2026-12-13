@@ -1,7 +1,7 @@
 """Runtime parsing and schema validation for synthetic events."""
 import json
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -76,9 +76,9 @@ def _parse_timestamp(value: str, field: str) -> str:
         parsed = datetime.fromisoformat(value)
     except ValueError as exc:
         raise EventValidationError(f"Field {field!r} must be a valid ISO 8601 timestamp") from exc
-    if parsed.tzinfo is None:
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise EventValidationError(f"Field {field!r} must include timezone information")
-    return value
+    return parsed.astimezone(UTC).isoformat()
 
 
 def parse_event(raw: str | Mapping[str, Any]) -> StreamEvent:
