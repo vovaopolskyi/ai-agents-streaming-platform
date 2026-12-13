@@ -11,6 +11,7 @@ from streaming_platform.config import (
     validate_generator_inputs,
 )
 from streaming_platform.events import Clock, make_event
+from streaming_platform.logging_utils import configure_logging
 from streaming_platform.writer import write_ndjson
 
 
@@ -75,6 +76,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Output NDJSON file path (defaults to stdout)",
     )
+    parser.add_argument(
+        "--log-level",
+        default=None,
+        help="Logging level for stderr JSON logs (DEBUG, INFO, WARNING, ERROR, CRITICAL)",
+    )
     return parser
 
 
@@ -90,6 +96,7 @@ def resolve_config(
         seed=env_config.seed if args.seed is None else args.seed,
         event_types=env_config.event_types if args.event_types is None else args.event_types,
         output_path=env_config.output_path if args.output is None else args.output,
+        log_level=env_config.log_level if args.log_level is None else args.log_level,
     )
 
 
@@ -98,8 +105,28 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         config = resolve_config(args)
-        write_ndjson(generate_from_config(config), destination=config.output_path)
-    except ValueError as exc:
+        logger = configure_logging(config.log_level)
+        logger.info(
+            "Starting synthetic event generation",
+            extra={
+                "fields": {
+                    "count": config.count,
+                    "event_types": list(config.event_types),
+                    "seed": config.seed,
+                    "output_path": str(config.output_path) if config.output_path else "stdout",
+                }
+            },
+        )
+        written = write_ndjson(generate_from_config(config), destination=config.output_path)
+        logger.info(
+            "Completed synthetic event generation",
+            extra={"fields": {"emitted": written}},
+        )
+    except (ValueError, OSError) as exc:
+        configure_logging("ERROR").error(
+            "Generator failed",
+            extra={"fields": {"error": str(exc)}},
+        )
         parser.error(str(exc))
 
 
