@@ -1,0 +1,57 @@
+import json
+from random import Random
+
+import pytest
+
+from streaming_platform.events import (
+    ClickEvent,
+    PurchaseEvent,
+    ViewEvent,
+    make_click_event,
+    make_purchase_event,
+    make_view_event,
+)
+from streaming_platform.validation import EventValidationError, parse_event
+
+
+def test_parse_event_accepts_all_supported_event_dicts():
+    purchase = make_purchase_event(Random(1))
+    click = make_click_event(Random(2))
+    view = make_view_event(Random(3))
+
+    assert parse_event(purchase.to_dict()) == purchase
+    assert isinstance(parse_event(purchase.to_dict()), PurchaseEvent)
+    assert parse_event(click.to_dict()) == click
+    assert isinstance(parse_event(click.to_dict()), ClickEvent)
+    assert parse_event(view.to_dict()) == view
+    assert isinstance(parse_event(view.to_dict()), ViewEvent)
+
+
+def test_parse_event_accepts_json_string():
+    purchase = make_purchase_event(Random(7))
+    parsed = parse_event(json.dumps(purchase.to_dict()))
+
+    assert parsed == purchase
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        ("{not-json", "Invalid JSON event payload"),
+        ("[1, 2, 3]", "must decode to an object"),
+        (123, "Expected JSON string or mapping"),
+    ],
+)
+def test_parse_event_rejects_malformed_input(raw, message):
+    with pytest.raises(EventValidationError, match=message):
+        parse_event(raw)
+
+
+def test_parse_event_rejects_unsupported_type_and_schema_version():
+    payload = make_purchase_event(Random(1)).to_dict()
+
+    with pytest.raises(EventValidationError, match="Unsupported event_type"):
+        parse_event({**payload, "event_type": "refund"})
+
+    with pytest.raises(EventValidationError, match="Unsupported schema_version"):
+        parse_event({**payload, "schema_version": "2.0"})
