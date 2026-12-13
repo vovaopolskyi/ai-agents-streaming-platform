@@ -1,4 +1,4 @@
-.PHONY: up down ps logs topics-init topics-list health test lint format check
+.PHONY: up down clean ps logs topics-init topics-list health test lint format check
 
 PYTHON ?= python
 
@@ -7,6 +7,9 @@ up:
 
 down:
 	docker compose down
+
+clean:
+	docker compose down --volumes --remove-orphans
 
 ps:
 	docker compose ps

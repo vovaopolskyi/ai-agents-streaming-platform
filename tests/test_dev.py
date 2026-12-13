@@ -24,6 +24,13 @@ def test_build_dev_command_for_docker_tasks(monkeypatch):
 
     assert dev.build_dev_command("up") == ["docker", "compose", "up", "-d", "--wait"]
     assert dev.build_dev_command("down") == ["docker", "compose", "down"]
+    assert dev.build_dev_command("clean") == [
+        "docker",
+        "compose",
+        "down",
+        "--volumes",
+        "--remove-orphans",
+    ]
     assert dev.build_dev_command("health") == [
         "docker",
         "compose",

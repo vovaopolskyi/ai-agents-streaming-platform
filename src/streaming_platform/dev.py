@@ -44,6 +44,7 @@ CommandBuilder = Callable[[], list[str]]
 DEV_COMMANDS: dict[str, CommandBuilder] = {
     "up": lambda: _docker_compose("up", "-d", "--wait"),
     "down": lambda: _docker_compose("down"),
+    "clean": lambda: _docker_compose("down", "--volumes", "--remove-orphans"),
     "ps": lambda: _docker_compose("ps"),
     "logs": lambda: _docker_compose("logs", "--tail=100"),
     "topics-init": lambda: _docker_compose(
