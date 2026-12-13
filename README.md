@@ -26,8 +26,9 @@ AI integrations are future components.
 |-- .github/workflows/
 |   `-- python-ci.yml        # Install, tests, lint, and formatting on pushes/PRs
 |-- docs/
-|   |-- ARCHITECTURE.md      # Initial architecture decision and planned pipeline
-|   `-- EVENT_CONTRACT.md    # Event envelope, fields, and validation contract
+|   |-- ARCHITECTURE.md           # Initial architecture decision and planned pipeline
+|   |-- ADR_002_ERROR_HANDLING.md # Error-handling, logging, and dead-letter strategy
+|   `-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
 |-- .env.example             # Example generator and future service settings
 |-- .gitignore               # Excludes environments, secrets, and local planning files
 |-- pyproject.toml           # Package metadata, dependencies, and tool configuration
@@ -129,7 +130,9 @@ GENERATOR_EVENT_TYPES="click,view" GENERATOR_SEED="7" .venv/bin/python -m stream
 ## Architecture decision
 
 The accepted [initial architecture decision](docs/ARCHITECTURE.md) records the
-scope, alternatives, and consequences of the local-first foundation.
+scope, alternatives, and consequences of the local-first foundation, and
+[ADR 002](docs/ADR_002_ERROR_HANDLING.md) defines the validation, structured
+logging, and dead-letter error-handling strategy.
 
 Start with a small Python package and synthetic data so event generation can be
 tested without infrastructure. Keep the event model separate from CLI concerns.
@@ -171,11 +174,11 @@ Those integration criteria have not been demonstrated by this local generator.
 
 ## Current limitations
 
-Events can be emitted to standard output or local NDJSON files, but are not yet
-sent to a broker or validated on ingestion. `.env.example` documents generator
-and future service settings; the generator reads `GENERATOR_*` variables only.
-There is no input-event parser, streaming job, diagnostic assistant, or
-deployment automation yet.
+Events can be emitted to standard output or local NDJSON files and validated at
+runtime with `parse_event()`, but are not yet sent to a broker. `.env.example`
+documents generator and future service settings; the generator reads
+`GENERATOR_*` and `LOG_LEVEL` variables only. There is no streaming job,
+diagnostic assistant, or deployment automation yet.
 
 Exactly-once processing is an unverified target for a future source/sink
 configuration. Use synthetic data only and keep real credentials outside Git.

@@ -11,6 +11,7 @@ pytest-cache-files-*/
 /docs/*
 !/docs/ARCHITECTURE.md
 !/docs/EVENT_CONTRACT.md
+!/docs/ADR_002_ERROR_HANDLING.md
 .env
 .env.*
 !.env.example
