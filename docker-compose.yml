@@ -1,6 +1,7 @@
 services:
   kafka:
-    image: apache/kafka:3.9
+    # Pinned Apache Kafka 3.9.0 KRaft image (multi-arch amd64/arm64, Flink-compatible).
+    image: ${KAFKA_IMAGE:-apache/kafka:3.9.0}
     container_name: streaming-kafka
     ports:
       - "9092:9092"
