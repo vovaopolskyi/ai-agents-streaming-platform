@@ -26,6 +26,25 @@ services:
     networks:
       - streaming-network
 
+  kafka-init:
+    image: ${KAFKA_IMAGE:-apache/kafka:3.9.0}
+    container_name: streaming-kafka-init
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_INTERNAL_BOOTSTRAP: "kafka:29092"
+      KAFKA_TOPIC: "${KAFKA_TOPIC:-purchases}"
+      KAFKA_RAW_TOPIC: "${KAFKA_RAW_TOPIC:-events.raw}"
+      KAFKA_DLQ_TOPIC: "${KAFKA_DLQ_TOPIC:-events.dlq}"
+      KAFKA_TOPIC_PARTITIONS: "${KAFKA_TOPIC_PARTITIONS:-3}"
+      KAFKA_REPLICATION_FACTOR: "1"
+    volumes:
+      - ./infra/kafka:/infra/kafka:ro
+    entrypoint: ["/bin/sh", "/infra/kafka/init-topics.sh"]
+    restart: "no"
+    networks:
+      - streaming-network
+
 volumes:
   kafka_data:
 
