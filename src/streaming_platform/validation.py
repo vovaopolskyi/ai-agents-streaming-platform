@@ -1,4 +1,5 @@
 """Runtime parsing and schema validation for synthetic events."""
+
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime

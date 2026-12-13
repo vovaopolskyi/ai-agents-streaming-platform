@@ -1,4 +1,5 @@
 """Configuration model for synthetic event generation."""
+
 import math
 import os
 from collections.abc import Mapping, Sequence
@@ -93,9 +94,7 @@ class GeneratorConfig:
 
         raw_interval = env.get("GENERATOR_INTERVAL", "").strip()
         interval = (
-            _parse_float(raw_interval, "GENERATOR_INTERVAL")
-            if raw_interval
-            else defaults.interval
+            _parse_float(raw_interval, "GENERATOR_INTERVAL") if raw_interval else defaults.interval
         )
 
         raw_seed = env.get("GENERATOR_SEED", "").strip()

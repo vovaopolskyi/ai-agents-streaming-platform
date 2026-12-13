@@ -1,4 +1,5 @@
 """Structured JSON logging helpers writing diagnostics to stderr."""
+
 import json
 import logging
 import sys

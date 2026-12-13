@@ -1,4 +1,5 @@
 """CLI that generates newline-delimited synthetic JSON events."""
+
 import argparse
 import time
 from collections.abc import Mapping, Sequence
@@ -34,9 +35,7 @@ def generate(
         if index and interval:
             time.sleep(interval)
         event_type = (
-            selected_types[0]
-            if len(selected_types) == 1
-            else choice_rng.choice(selected_types)
+            selected_types[0] if len(selected_types) == 1 else choice_rng.choice(selected_types)
         )
         yield make_event(event_type, rng=rng, clock=clock).to_dict()
 

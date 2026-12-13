@@ -76,11 +76,15 @@ def test_parse_event_rejects_missing_or_null_required_fields(factory, missing_fi
     payload = factory(Random(5)).to_dict()
 
     without_key = {key: value for key, value in payload.items() if key != missing_field}
-    with pytest.raises(EventValidationError, match=f"Missing required field\\(s\\): {missing_field}"):
+    with pytest.raises(
+        EventValidationError, match=f"Missing required field\\(s\\): {missing_field}"
+    ):
         parse_event(without_key)
 
     with_null = {**payload, missing_field: None}
-    with pytest.raises(EventValidationError, match=f"Missing required field\\(s\\): {missing_field}"):
+    with pytest.raises(
+        EventValidationError, match=f"Missing required field\\(s\\): {missing_field}"
+    ):
         parse_event(with_null)
 
 

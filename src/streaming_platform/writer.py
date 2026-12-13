@@ -1,4 +1,5 @@
 """NDJSON output writer for synthetic events."""
+
 import json
 import sys
 from collections.abc import Iterable, Mapping
