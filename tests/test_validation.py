@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from random import Random
 
 import pytest
@@ -143,3 +144,13 @@ def test_parse_event_rejects_invalid_timestamps(bad_ts, message):
     payload = make_purchase_event(Random(7)).to_dict()
     with pytest.raises(EventValidationError, match=message):
         parse_event({**payload, "timestamp": bad_ts})
+
+
+def test_valid_event_fixtures_parse_successfully():
+    fixture_path = Path(__file__).parent / "fixtures" / "valid_events.json"
+    fixtures = json.loads(fixture_path.read_text(encoding="utf-8"))
+
+    parsed = [parse_event(item) for item in fixtures]
+
+    assert [event.event_type for event in parsed] == ["purchase", "click", "view"]
+    assert all(event.timestamp.endswith("+00:00") for event in parsed)
