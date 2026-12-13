@@ -154,3 +154,14 @@ def test_valid_event_fixtures_parse_successfully():
 
     assert [event.event_type for event in parsed] == ["purchase", "click", "view"]
     assert all(event.timestamp.endswith("+00:00") for event in parsed)
+
+
+def test_invalid_event_fixtures_raise_validation_error():
+    fixture_path = Path(__file__).parent / "fixtures" / "invalid_events.json"
+    cases = json.loads(fixture_path.read_text(encoding="utf-8"))
+
+    assert cases
+    for case in cases:
+        with pytest.raises(EventValidationError) as exc_info:
+            parse_event(case["payload"])
+        assert case["expected_error"] in str(exc_info.value), case["name"]
