@@ -17,13 +17,17 @@ AI integrations are future components.
 |   |-- config.py            # GeneratorConfig, env loading, and input validation
 |   |-- events.py            # Purchase, click, and view event schemas and factories
 |   |-- generator.py         # Event stream iterator and CLI entrypoint
-|   `-- writer.py            # NDJSON output writer for stdout or files
+|   |-- logging_utils.py     # Structured JSON stderr logging configuration
+|   |-- validation.py        # Runtime event parsing and schema validation
+|   `-- writer.py            # NDJSON output writer and event counters
 |-- tests/
-|   `-- test_*.py            # Event, config, writer, and generator checks
+|   |-- fixtures/            # Reusable valid and invalid event JSON fixtures
+|   `-- test_*.py            # Event, config, writer, validation, logging, and CLI checks
 |-- .github/workflows/
-|   `-- python-ci.yml        # Install, tests, and lint on pushes and pull requests
+|   `-- python-ci.yml        # Install, tests, lint, and formatting on pushes/PRs
 |-- docs/
-|   `-- ARCHITECTURE.md      # Initial architecture decision and planned pipeline
+|   |-- ARCHITECTURE.md      # Initial architecture decision and planned pipeline
+|   `-- EVENT_CONTRACT.md    # Event envelope, fields, and validation contract
 |-- .env.example             # Example generator and future service settings
 |-- .gitignore               # Excludes environments, secrets, and local planning files
 |-- pyproject.toml           # Package metadata, dependencies, and tool configuration
@@ -44,6 +48,7 @@ $env:PYTHONUTF8 = '1'
 .\.venv\Scripts\python.exe -m streaming_platform.generator --count 5 --interval 0
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m ruff format --check .
 ```
 
 Linux/macOS:
@@ -54,6 +59,7 @@ python3 -m venv .venv
 .venv/bin/python -m streaming_platform.generator --count 5 --interval 0
 .venv/bin/python -m pytest -q
 .venv/bin/python -m ruff check .
+.venv/bin/python -m ruff format --check .
 ```
 
 The development extra installs pytest and Ruff; the package has no runtime
@@ -96,6 +102,10 @@ The CLI accepts (and overrides matching `GENERATOR_*` environment variables):
 - `--seed` (`GENERATOR_SEED`): optional integer that makes `event_id`, event type selection, and payload values reproducible.
 - `--event-types` (`GENERATOR_EVENT_TYPES`): comma-separated types (e.g. `purchase,click,view`) or `all`; default `purchase`.
 - `--output`, `-o` (`GENERATOR_OUTPUT_PATH`): optional NDJSON file path (creates parent directories); defaults to standard output.
+- `--log-level` (`LOG_LEVEL`): JSON stderr logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`); default `WARNING`.
+
+See [the event contract](docs/EVENT_CONTRACT.md) for the full schema and
+validation rules enforced by `parse_event()`.
 
 Negative counts, negative or non-finite intervals, unknown event types, and
 directory output paths are rejected. Timestamps reflect current UTC time on
