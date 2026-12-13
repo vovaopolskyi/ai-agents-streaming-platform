@@ -14,6 +14,7 @@ pytest-cache-files-*/
 !/docs/ADR_002_ERROR_HANDLING.md
 !/docs/KAFKA_LISTENERS.md
 !/docs/KAFKA_TROUBLESHOOTING.md
+!/docs/TOPIC_NAMING.md
 .env
 .env.*
 !.env.example

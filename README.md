@@ -30,7 +30,8 @@ AI integrations are future components.
 |   |-- ADR_002_ERROR_HANDLING.md # Error-handling, logging, and dead-letter strategy
 |   |-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
 |   |-- KAFKA_LISTENERS.md        # Local Kafka KRaft listener and port mapping guide
-|   `-- KAFKA_TROUBLESHOOTING.md  # Common Kafka startup and Docker Compose fixes
+|   |-- KAFKA_TROUBLESHOOTING.md  # Common Kafka startup and Docker Compose fixes
+|   `-- TOPIC_NAMING.md           # Topic naming, partitions, and retention rules
 |-- docker-compose.yml            # Single-node local Kafka KRaft environment
 |-- infra/kafka/                  # Kafka topic initialization scripts
 |-- .env.example             # Example generator and future service settings
