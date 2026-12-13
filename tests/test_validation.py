@@ -87,3 +87,24 @@ def test_parse_event_rejects_missing_or_null_required_fields(factory, missing_fi
 def test_parse_event_reports_all_missing_common_fields_together():
     with pytest.raises(EventValidationError, match="event_id, event_type, user_id"):
         parse_event({})
+
+
+@pytest.mark.parametrize("bad_amount", [0, -10, True, False, 19.99, "100", float("nan")])
+def test_parse_event_rejects_invalid_purchase_amount(bad_amount):
+    payload = make_purchase_event(Random(7)).to_dict()
+    with pytest.raises(EventValidationError, match="'amount'"):
+        parse_event({**payload, "amount": bad_amount})
+
+
+@pytest.mark.parametrize("bad_user_id", [0, -1, True, 1.5, "42"])
+def test_parse_event_rejects_invalid_user_id(bad_user_id):
+    payload = make_purchase_event(Random(7)).to_dict()
+    with pytest.raises(EventValidationError, match="'user_id'"):
+        parse_event({**payload, "user_id": bad_user_id})
+
+
+@pytest.mark.parametrize("bad_duration", [-1, True, 12.5, "250"])
+def test_parse_event_rejects_invalid_view_duration(bad_duration):
+    payload = make_view_event(Random(7)).to_dict()
+    with pytest.raises(EventValidationError, match="'duration_ms'"):
+        parse_event({**payload, "duration_ms": bad_duration})

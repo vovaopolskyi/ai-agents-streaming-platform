@@ -54,10 +54,12 @@ def _require_non_empty_str(data: Mapping[str, Any], field: str) -> str:
     return value
 
 
-def _require_int(data: Mapping[str, Any], field: str) -> int:
+def _require_int(data: Mapping[str, Any], field: str, *, min_value: int = 1) -> int:
     value = data.get(field)
     if isinstance(value, bool) or not isinstance(value, int):
         raise EventValidationError(f"Field {field!r} must be an integer")
+    if value < min_value:
+        raise EventValidationError(f"Field {field!r} must be >= {min_value}")
     return value
 
 
@@ -112,7 +114,7 @@ def parse_event(raw: str | Mapping[str, Any]) -> StreamEvent:
     }
 
     if event_type == "purchase":
-        return PurchaseEvent(**common, amount=_require_int(data, "amount"))
+        return PurchaseEvent(**common, amount=_require_int(data, "amount", min_value=1))
     if event_type == "click":
         return ClickEvent(
             **common,
@@ -122,5 +124,5 @@ def parse_event(raw: str | Mapping[str, Any]) -> StreamEvent:
     return ViewEvent(
         **common,
         page=_require_non_empty_str(data, "page"),
-        duration_ms=_require_int(data, "duration_ms"),
+        duration_ms=_require_int(data, "duration_ms", min_value=0),
     )
