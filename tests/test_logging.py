@@ -55,3 +55,4 @@ def test_cli_emits_structured_json_logs_to_stderr_when_info_enabled(tmp_path):
         "Completed synthetic event generation",
     ]
     assert log_records[1]["fields"]["emitted"] == 2
+    assert log_records[1]["fields"]["by_type"] == {"purchase": 2}

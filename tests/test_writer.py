@@ -1,7 +1,7 @@
 import io
 import json
 
-from streaming_platform.writer import write_ndjson
+from streaming_platform.writer import EventCounters, write_ndjson
 
 
 def test_write_ndjson_to_text_stream():
@@ -36,3 +36,21 @@ def test_write_ndjson_handles_empty_stream():
 
     assert written == 0
     assert stream.getvalue() == ""
+
+
+def test_write_ndjson_updates_event_counters():
+    stream = io.StringIO()
+    counters = EventCounters()
+    events = [
+        {"event_id": "1", "event_type": "purchase"},
+        {"event_id": "2", "event_type": "click"},
+        {"event_id": "3", "event_type": "purchase"},
+    ]
+
+    written = write_ndjson(events, destination=stream, counters=counters)
+
+    assert written == 3
+    assert counters.to_dict() == {
+        "total": 3,
+        "by_type": {"purchase": 2, "click": 1},
+    }

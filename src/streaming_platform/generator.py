@@ -12,7 +12,7 @@ from streaming_platform.config import (
 )
 from streaming_platform.events import Clock, make_event
 from streaming_platform.logging_utils import configure_logging
-from streaming_platform.writer import write_ndjson
+from streaming_platform.writer import EventCounters, write_ndjson
 
 
 def generate(
@@ -117,10 +117,15 @@ def main(argv: Sequence[str] | None = None) -> None:
                 }
             },
         )
-        written = write_ndjson(generate_from_config(config), destination=config.output_path)
+        counters = EventCounters()
+        written = write_ndjson(
+            generate_from_config(config),
+            destination=config.output_path,
+            counters=counters,
+        )
         logger.info(
             "Completed synthetic event generation",
-            extra={"fields": {"emitted": written}},
+            extra={"fields": {"emitted": written, "by_type": counters.by_type}},
         )
     except (ValueError, OSError) as exc:
         configure_logging("ERROR").error(
