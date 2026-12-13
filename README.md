@@ -28,7 +28,10 @@ AI integrations are future components.
 |-- docs/
 |   |-- ARCHITECTURE.md           # Initial architecture decision and planned pipeline
 |   |-- ADR_002_ERROR_HANDLING.md # Error-handling, logging, and dead-letter strategy
-|   `-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
+|   |-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
+|   `-- KAFKA_LISTENERS.md        # Local Kafka KRaft listener and port mapping guide
+|-- docker-compose.yml            # Single-node local Kafka KRaft environment
+|-- infra/kafka/                  # Kafka topic initialization scripts
 |-- .env.example             # Example generator and future service settings
 |-- .gitignore               # Excludes environments, secrets, and local planning files
 |-- pyproject.toml           # Package metadata, dependencies, and tool configuration
