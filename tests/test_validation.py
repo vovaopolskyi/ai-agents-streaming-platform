@@ -55,3 +55,35 @@ def test_parse_event_rejects_unsupported_type_and_schema_version():
 
     with pytest.raises(EventValidationError, match="Unsupported schema_version"):
         parse_event({**payload, "schema_version": "2.0"})
+
+
+@pytest.mark.parametrize(
+    ("factory", "missing_field"),
+    [
+        (make_purchase_event, "event_id"),
+        (make_purchase_event, "event_type"),
+        (make_purchase_event, "user_id"),
+        (make_purchase_event, "timestamp"),
+        (make_purchase_event, "schema_version"),
+        (make_purchase_event, "amount"),
+        (make_click_event, "page"),
+        (make_click_event, "element"),
+        (make_view_event, "page"),
+        (make_view_event, "duration_ms"),
+    ],
+)
+def test_parse_event_rejects_missing_or_null_required_fields(factory, missing_field):
+    payload = factory(Random(5)).to_dict()
+
+    without_key = {key: value for key, value in payload.items() if key != missing_field}
+    with pytest.raises(EventValidationError, match=f"Missing required field\\(s\\): {missing_field}"):
+        parse_event(without_key)
+
+    with_null = {**payload, missing_field: None}
+    with pytest.raises(EventValidationError, match=f"Missing required field\\(s\\): {missing_field}"):
+        parse_event(with_null)
+
+
+def test_parse_event_reports_all_missing_common_fields_together():
+    with pytest.raises(EventValidationError, match="event_id, event_type, user_id"):
+        parse_event({})

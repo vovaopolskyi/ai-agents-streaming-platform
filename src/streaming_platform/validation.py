@@ -19,6 +19,20 @@ class EventValidationError(ValueError):
     """Raised when a raw event payload violates the streaming event contract."""
 
 
+COMMON_REQUIRED_FIELDS = ("event_id", "event_type", "user_id", "timestamp", "schema_version")
+TYPE_REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
+    "purchase": ("amount",),
+    "click": ("page", "element"),
+    "view": ("page", "duration_ms"),
+}
+
+
+def _require_present_fields(data: Mapping[str, Any], fields: tuple[str, ...]) -> None:
+    missing = [field for field in fields if field not in data or data[field] is None]
+    if missing:
+        raise EventValidationError(f"Missing required field(s): {', '.join(missing)}")
+
+
 def _load_mapping(raw: str | Mapping[str, Any]) -> Mapping[str, Any]:
     if isinstance(raw, str):
         try:
@@ -68,6 +82,7 @@ def _parse_timestamp(value: str, field: str) -> str:
 def parse_event(raw: str | Mapping[str, Any]) -> StreamEvent:
     """Parse and validate a raw JSON string or dictionary into a typed StreamEvent."""
     data = _load_mapping(raw)
+    _require_present_fields(data, COMMON_REQUIRED_FIELDS)
 
     event_type = _require_non_empty_str(data, "event_type")
     if event_type not in SUPPORTED_EVENT_TYPES:
@@ -75,6 +90,8 @@ def parse_event(raw: str | Mapping[str, Any]) -> StreamEvent:
         raise EventValidationError(
             f"Unsupported event_type {event_type!r}; expected one of: {supported}"
         )
+
+    _require_present_fields(data, TYPE_REQUIRED_FIELDS[event_type])
 
     schema_version = _require_non_empty_str(data, "schema_version")
     if schema_version != SCHEMA_VERSION:
