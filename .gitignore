@@ -15,6 +15,7 @@ pytest-cache-files-*/
 !/docs/KAFKA_LISTENERS.md
 !/docs/KAFKA_TROUBLESHOOTING.md
 !/docs/TOPIC_NAMING.md
+!/docs/NETWORK_TOPOLOGY.md
 .env
 .env.*
 !.env.example
