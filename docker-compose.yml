@@ -23,6 +23,16 @@ services:
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
     volumes:
       - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     networks:
       - streaming-network
 
@@ -30,7 +40,8 @@ services:
     image: ${KAFKA_IMAGE:-apache/kafka:3.9.0}
     container_name: streaming-kafka-init
     depends_on:
-      - kafka
+      kafka:
+        condition: service_healthy
     environment:
       KAFKA_INTERNAL_BOOTSTRAP: "kafka:29092"
       KAFKA_TOPIC: "${KAFKA_TOPIC:-purchases}"
