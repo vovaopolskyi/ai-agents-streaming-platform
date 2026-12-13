@@ -1,0 +1,87 @@
+[
+  {
+    "name": "missing_amount",
+    "expected_error": "Missing required field(s): amount",
+    "payload": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "event_type": "purchase",
+      "user_id": 42,
+      "timestamp": "2026-12-01T10:15:30+00:00",
+      "schema_version": "1.0"
+    }
+  },
+  {
+    "name": "negative_amount",
+    "expected_error": "'amount' must be >= 1",
+    "payload": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "event_type": "purchase",
+      "user_id": 42,
+      "amount": -5,
+      "timestamp": "2026-12-01T10:15:30+00:00",
+      "schema_version": "1.0"
+    }
+  },
+  {
+    "name": "boolean_amount",
+    "expected_error": "'amount' must be an integer",
+    "payload": {
+      "event_id": "11111111-1111-4111-8111-111111111111",
+      "event_type": "purchase",
+      "user_id": 42,
+      "amount": true,
+      "timestamp": "2026-12-01T10:15:30+00:00",
+      "schema_version": "1.0"
+    }
+  },
+  {
+    "name": "naive_timestamp",
+    "expected_error": "timezone information",
+    "payload": {
+      "event_id": "22222222-2222-4222-8222-222222222222",
+      "event_type": "click",
+      "user_id": 108,
+      "page": "/product",
+      "element": "buy_button",
+      "timestamp": "2026-12-01T10:15:31",
+      "schema_version": "1.0"
+    }
+  },
+  {
+    "name": "invalid_uuid",
+    "expected_error": "valid UUID string",
+    "payload": {
+      "event_id": "not-a-uuid",
+      "event_type": "view",
+      "user_id": 256,
+      "page": "/catalog",
+      "duration_ms": 500,
+      "timestamp": "2026-12-01T10:15:32+00:00",
+      "schema_version": "1.0"
+    }
+  },
+  {
+    "name": "unsupported_event_type",
+    "expected_error": "Unsupported event_type",
+    "payload": {
+      "event_id": "33333333-3333-4333-8333-333333333333",
+      "event_type": "logout",
+      "user_id": 256,
+      "timestamp": "2026-12-01T10:15:32+00:00",
+      "schema_version": "1.0"
+    }
+  },
+  {
+    "name": "unsupported_schema_version",
+    "expected_error": "Unsupported schema_version",
+    "payload": {
+      "event_id": "33333333-3333-4333-8333-333333333333",
+      "event_type": "view",
+      "user_id": 256,
+      "page": "/catalog",
+      "duration_ms": 500,
+      "timestamp": "2026-12-01T10:15:32+00:00",
+      "schema_version": "9.9"
+    }
+  }
+]

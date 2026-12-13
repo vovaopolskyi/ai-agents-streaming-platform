@@ -1,4 +1,5 @@
 """Configuration model for synthetic event generation."""
+
 import math
 import os
 from collections.abc import Mapping, Sequence
@@ -6,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from streaming_platform.events import SUPPORTED_EVENT_TYPES
+from streaming_platform.logging_utils import parse_log_level
 
 
 def validate_generator_inputs(
@@ -68,6 +70,7 @@ class GeneratorConfig:
     seed: int | None = None
     event_types: tuple[str, ...] = ("purchase",)
     output_path: Path | None = None
+    log_level: str = "WARNING"
 
     def __post_init__(self) -> None:
         normalized_types = validate_generator_inputs(
@@ -76,7 +79,9 @@ class GeneratorConfig:
             event_types=self.event_types,
             output_path=self.output_path,
         )
+        normalized_level = parse_log_level(self.log_level)
         object.__setattr__(self, "event_types", normalized_types)
+        object.__setattr__(self, "log_level", normalized_level)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "GeneratorConfig":
@@ -89,9 +94,7 @@ class GeneratorConfig:
 
         raw_interval = env.get("GENERATOR_INTERVAL", "").strip()
         interval = (
-            _parse_float(raw_interval, "GENERATOR_INTERVAL")
-            if raw_interval
-            else defaults.interval
+            _parse_float(raw_interval, "GENERATOR_INTERVAL") if raw_interval else defaults.interval
         )
 
         raw_seed = env.get("GENERATOR_SEED", "").strip()
@@ -105,10 +108,14 @@ class GeneratorConfig:
         raw_output = env.get("GENERATOR_OUTPUT_PATH", "").strip()
         output_path = Path(raw_output) if raw_output else defaults.output_path
 
+        raw_log_level = env.get("LOG_LEVEL", "").strip()
+        log_level = parse_log_level(raw_log_level) if raw_log_level else defaults.log_level
+
         return cls(
             count=count,
             interval=interval,
             seed=seed,
             event_types=event_types,
             output_path=output_path,
+            log_level=log_level,
         )
