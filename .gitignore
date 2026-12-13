@@ -13,6 +13,7 @@ pytest-cache-files-*/
 !/docs/EVENT_CONTRACT.md
 !/docs/ADR_002_ERROR_HANDLING.md
 !/docs/KAFKA_LISTENERS.md
+!/docs/KAFKA_TROUBLESHOOTING.md
 .env
 .env.*
 !.env.example
