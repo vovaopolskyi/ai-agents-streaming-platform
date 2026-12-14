@@ -3,13 +3,16 @@ from random import Random
 from typing import Any
 
 import pytest
+from confluent_kafka import KafkaError
 
 from streaming_platform.events import make_purchase_event
 from streaming_platform.kafka.consumer import (
     ConfluentConsumerAdapter,
+    ConsumerPollError,
     KafkaConsumerConfig,
     KafkaEventConsumer,
 )
+from streaming_platform.validation import EventValidationError
 
 
 class FakeConsumedRecord:
@@ -153,3 +156,54 @@ def test_confluent_consumer_adapter_wires_config_and_delegates(monkeypatch):
         ("commit", {"asynchronous": False}),
         ("close", None),
     ]
+
+
+class FakeKafkaError:
+    def __init__(self, code: int, message: str) -> None:
+        self._code = code
+        self._message = message
+
+    def code(self) -> int:
+        return self._code
+
+    def __str__(self) -> str:
+        return self._message
+
+
+def test_consumer_handles_partition_eof_and_fatal_broker_errors():
+    eof_record = FakeConsumedRecord(error=FakeKafkaError(KafkaError._PARTITION_EOF, "EOF"))
+    broker_err = FakeConsumedRecord(error=FakeKafkaError(KafkaError.BROKER_NOT_AVAILABLE, "Down"))
+    transport = FakeConsumerTransport([eof_record, broker_err])
+
+    consumer = KafkaEventConsumer(KafkaConsumerConfig(), transport=transport)
+
+    assert consumer.poll_once() is None
+    assert consumer.stats.eof_events == 1
+
+    with pytest.raises(ConsumerPollError, match="Down"):
+        consumer.poll_once()
+    assert consumer.stats.errors == 1
+
+
+def test_consumer_rejects_or_routes_invalid_event_payloads():
+    bad_record = FakeConsumedRecord(offset=9, value=b'{"event_type":"purchase"}')
+    strict_consumer = KafkaEventConsumer(
+        KafkaConsumerConfig(),
+        transport=FakeConsumerTransport([bad_record]),
+    )
+
+    with pytest.raises(EventValidationError, match="Missing required field"):
+        strict_consumer.poll_once()
+    assert strict_consumer.stats.invalid == 1
+
+    routed: list[tuple[int, str]] = []
+    dlq_consumer = KafkaEventConsumer(
+        KafkaConsumerConfig(),
+        transport=FakeConsumerTransport([bad_record]),
+        on_invalid_message=lambda msg, exc: routed.append((msg.offset(), str(exc))),
+    )
+
+    assert dlq_consumer.poll_once() is None
+    assert dlq_consumer.stats.invalid == 1
+    assert len(routed) == 1
+    assert routed[0][0] == 9

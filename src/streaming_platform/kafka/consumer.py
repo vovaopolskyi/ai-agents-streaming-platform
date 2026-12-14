@@ -1,18 +1,34 @@
 """Kafka consumer adapter wrapping confluent-kafka behind a testable interface."""
 
+import logging
 import math
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from confluent_kafka import Consumer
+from confluent_kafka import Consumer, KafkaError
 
 from streaming_platform.events import StreamEvent
 from streaming_platform.kafka import require_non_empty
 from streaming_platform.kafka.serialization import deserialize_event
+from streaming_platform.validation import EventValidationError
 
 VALID_OFFSET_RESETS = ("earliest", "latest")
+
+
+class ConsumerPollError(RuntimeError):
+    """Raised when Kafka polling returns a non-EOF broker or transport error."""
+
+
+@dataclass
+class ConsumerStats:
+    """Tracks consumed, invalid, EOF, and transport error counts."""
+
+    consumed: int = 0
+    invalid: int = 0
+    errors: int = 0
+    eof_events: int = 0
 
 
 @dataclass(frozen=True)
@@ -130,16 +146,43 @@ class KafkaEventConsumer:
         self,
         config: KafkaConsumerConfig,
         transport: ConsumerTransport | None = None,
+        on_invalid_message: Callable[[Any, Exception], None] | None = None,
+        logger: logging.Logger | None = None,
     ) -> None:
         self.config = config
         self._transport = ConfluentConsumerAdapter(config) if transport is None else transport
+        self._on_invalid_message = on_invalid_message
+        self._logger = logger or logging.getLogger("streaming_platform.kafka.consumer")
         self._subscribed = False
+        self.stats = ConsumerStats()
 
     def subscribe(self) -> None:
         """Subscribe the consumer transport to configured topics."""
         if not self._subscribed:
             self._transport.subscribe(list(self.config.topics))
             self._subscribed = True
+
+    def _handle_poll_error(self, err: Any, raw_msg: Any) -> None:
+        code = err.code() if callable(getattr(err, "code", None)) else None
+        if code == KafkaError._PARTITION_EOF:
+            self.stats.eof_events += 1
+            self._logger.debug(
+                "Reached end of Kafka partition",
+                extra={
+                    "fields": {
+                        "topic": raw_msg.topic(),
+                        "partition": raw_msg.partition(),
+                        "offset": raw_msg.offset(),
+                    }
+                },
+            )
+            return
+        self.stats.errors += 1
+        self._logger.error(
+            "Kafka consumer poll error",
+            extra={"fields": {"error": str(err), "code": code}},
+        )
+        raise ConsumerPollError(str(err))
 
     def poll_once(self, timeout: float | None = None) -> ConsumedMessage | None:
         """Poll a single message from Kafka and deserialize it into a ConsumedMessage."""
@@ -148,9 +191,34 @@ class KafkaEventConsumer:
         if raw_msg is None:
             return None
 
+        err = raw_msg.error()
+        if err is not None:
+            self._handle_poll_error(err, raw_msg)
+            return None
+
         raw_key = raw_msg.key()
         key = raw_key.decode("utf-8", errors="replace") if isinstance(raw_key, bytes) else raw_key
-        event = deserialize_event(raw_msg.value())
+        try:
+            event = deserialize_event(raw_msg.value())
+        except EventValidationError as exc:
+            self.stats.invalid += 1
+            self._logger.warning(
+                "Rejected invalid Kafka event payload",
+                extra={
+                    "fields": {
+                        "topic": raw_msg.topic(),
+                        "partition": raw_msg.partition(),
+                        "offset": raw_msg.offset(),
+                        "error": str(exc),
+                    }
+                },
+            )
+            if self._on_invalid_message is not None:
+                self._on_invalid_message(raw_msg, exc)
+                return None
+            raise
+
+        self.stats.consumed += 1
         return ConsumedMessage(
             topic=raw_msg.topic(),
             partition=raw_msg.partition(),
