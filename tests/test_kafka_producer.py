@@ -5,8 +5,11 @@ from typing import Any
 import pytest
 
 from streaming_platform.events import make_purchase_event
+from streaming_platform.generator import generate
 from streaming_platform.kafka.producer import (
+    ConfluentProducerAdapter,
     DeliveryReport,
+    EventProducer,
     KafkaEventProducer,
     KafkaProducerConfig,
     ProducerRetryPolicy,
@@ -176,3 +179,52 @@ def test_producer_retries_and_recovers_on_transient_buffer_error():
     )
     with pytest.raises(BufferError, match="Local queue full"):
         exhausted_producer.send_event(make_purchase_event(Random(5)))
+
+
+def test_producer_context_manager_flushes_and_works_with_generator_stream():
+    def publish_stream(producer: EventProducer, events) -> int:
+        return producer.send_batch(events)
+
+    transport = RecordingTransport()
+    with KafkaEventProducer(
+        KafkaProducerConfig(topic="events.raw"),
+        transport=transport,
+    ) as producer:
+        sent = publish_stream(producer, generate(3, seed=7, event_types=("purchase", "click")))
+
+    assert sent == 3
+    assert transport.flush_calls == 2
+    assert producer.stats.acknowledged == 3
+
+
+def test_confluent_producer_adapter_wires_config_and_delegates_calls(monkeypatch):
+    created_configs: list[dict[str, Any]] = []
+    calls: list[tuple[str, Any]] = []
+
+    class StubConfluentProducer:
+        def __init__(self, conf: dict[str, Any]) -> None:
+            created_configs.append(conf)
+
+        def produce(self, topic: str, **kwargs: Any) -> None:
+            calls.append(("produce", (topic, kwargs)))
+
+        def poll(self, timeout: float = 0.0) -> int:
+            calls.append(("poll", timeout))
+            return 1
+
+        def flush(self, timeout: float = 10.0) -> int:
+            calls.append(("flush", timeout))
+            return 0
+
+    monkeypatch.setattr("streaming_platform.kafka.producer.Producer", StubConfluentProducer)
+
+    config = KafkaProducerConfig(bootstrap_servers="kafka:29092", topic="events.raw")
+    adapter = ConfluentProducerAdapter(config)
+    adapter.produce("events.raw", b"payload", key=b"42")
+    assert adapter.poll(0.1) == 1
+    assert adapter.flush(2.0) == 0
+
+    assert created_configs[0]["bootstrap.servers"] == "kafka:29092"
+    assert calls[0][0] == "produce"
+    assert calls[1] == ("poll", 0.1)
+    assert calls[2] == ("flush", 2.0)

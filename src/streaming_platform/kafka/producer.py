@@ -141,6 +141,16 @@ class ProducerTransport(Protocol):
     def flush(self, timeout: float = 10.0) -> int: ...
 
 
+class EventProducer(Protocol):
+    """High-level producer interface satisfied by Kafka and in-memory producers."""
+
+    def send_event(self, event: StreamEvent | Mapping[str, Any]) -> None: ...
+
+    def send_batch(self, events: Iterable[StreamEvent | Mapping[str, Any]]) -> int: ...
+
+    def flush(self, timeout: float = 10.0) -> int: ...
+
+
 class ConfluentProducerAdapter:
     """Thin adapter around confluent_kafka.Producer."""
 
@@ -269,3 +279,9 @@ class KafkaEventProducer:
     def flush(self, timeout: float = 10.0) -> int:
         """Wait for outstanding messages in the producer queue to be delivered."""
         return self._transport.flush(timeout)
+
+    def __enter__(self) -> "KafkaEventProducer":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.flush()
