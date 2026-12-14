@@ -1,6 +1,5 @@
 """Kafka producer adapter wrapping confluent-kafka behind a testable interface."""
 
-import json
 import os
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -9,6 +8,7 @@ from typing import Any, Protocol
 from confluent_kafka import Producer
 
 from streaming_platform.events import StreamEvent
+from streaming_platform.kafka.serialization import serialize_event, serialize_key
 
 VALID_ACKS = ("0", "1", "all", "-1")
 
@@ -108,10 +108,6 @@ class ConfluentProducerAdapter:
         return self._producer.flush(timeout)
 
 
-def _event_to_dict(event: StreamEvent | Mapping[str, Any]) -> Mapping[str, Any]:
-    return event if isinstance(event, Mapping) else event.to_dict()
-
-
 class KafkaEventProducer:
     """High-level event producer decoupled from confluent_kafka internals."""
 
@@ -125,9 +121,8 @@ class KafkaEventProducer:
 
     def send_event(self, event: StreamEvent | Mapping[str, Any]) -> None:
         """Encode and enqueue a single event for delivery to Kafka."""
-        payload = _event_to_dict(event)
-        encoded = json.dumps(payload).encode("utf-8")
-        key = str(payload["user_id"]).encode("utf-8") if "user_id" in payload else None
+        encoded = serialize_event(event)
+        key = serialize_key(event)
         self._transport.produce(self.config.topic, value=encoded, key=key)
         self._transport.poll(0)
 
