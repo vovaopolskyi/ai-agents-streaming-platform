@@ -228,6 +228,39 @@ class KafkaEventConsumer:
             raw_message=raw_msg,
         )
 
+    def commit_message(
+        self,
+        message: ConsumedMessage | None = None,
+        *,
+        asynchronous: bool = False,
+    ) -> None:
+        """Commit offsets explicitly after successful processing."""
+        raw = None if message is None else message.raw_message
+        self._transport.commit(message=raw, asynchronous=asynchronous)
+
+    def consume_with_manual_commit(
+        self,
+        handler: Callable[[ConsumedMessage], None],
+        *,
+        max_messages: int,
+        empty_polls_limit: int = 5,
+    ) -> int:
+        """Process up to max_messages, committing each offset only after handler succeeds."""
+        if max_messages < 0:
+            raise ValueError("max_messages must be non-negative")
+        processed = 0
+        empty_polls = 0
+        while processed < max_messages and empty_polls < empty_polls_limit:
+            consumed = self.poll_once()
+            if consumed is None:
+                empty_polls += 1
+                continue
+            empty_polls = 0
+            handler(consumed)
+            self.commit_message(consumed, asynchronous=False)
+            processed += 1
+        return processed
+
     def close(self) -> None:
         """Close the underlying Kafka consumer."""
         self._transport.close()

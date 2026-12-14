@@ -207,3 +207,27 @@ def test_consumer_rejects_or_routes_invalid_event_payloads():
     assert dlq_consumer.stats.invalid == 1
     assert len(routed) == 1
     assert routed[0][0] == 9
+
+
+def test_manual_commit_only_commits_successfully_processed_messages():
+    e1 = make_purchase_event(Random(1))
+    e2 = make_purchase_event(Random(2))
+    r1 = FakeConsumedRecord(offset=10, value=json.dumps(e1.to_dict()).encode("utf-8"))
+    r2 = FakeConsumedRecord(offset=11, value=json.dumps(e2.to_dict()).encode("utf-8"))
+    transport = FakeConsumerTransport([r1, r2])
+
+    seen_offsets: list[int] = []
+
+    def flaky_handler(msg):
+        if msg.offset == 11:
+            raise RuntimeError("downstream write failed")
+        seen_offsets.append(msg.offset)
+
+    with (
+        KafkaEventConsumer(KafkaConsumerConfig(), transport=transport) as consumer,
+        pytest.raises(RuntimeError, match="downstream write failed"),
+    ):
+        consumer.consume_with_manual_commit(flaky_handler, max_messages=2)
+
+    assert seen_offsets == [10]
+    assert transport.committed == [(r1, False)]
