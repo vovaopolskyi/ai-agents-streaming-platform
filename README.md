@@ -38,7 +38,8 @@ integrations are future components.
 |-- infra/kafka/                  # Kafka topic initialization scripts
 |-- Makefile                      # Linux/macOS shortcuts for compose and checks
 |-- .env.example             # Example generator and future service settings
-|-- .gitignore               # Excludes environments, secrets, and local planning files
+|-- .gitignore               # Excludes environments, secrets, sample data, and local plans
+|-- AGENTS.md                # Repository rules and workflow instructions for agents
 |-- pyproject.toml           # Package metadata, dependencies, and tool configuration
 `-- README.md               # Project documentation
 ```
