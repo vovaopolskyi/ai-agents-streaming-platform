@@ -9,6 +9,7 @@ from streaming_platform.kafka.producer import (
     DeliveryReport,
     KafkaEventProducer,
     KafkaProducerConfig,
+    ProducerRetryPolicy,
 )
 
 
@@ -124,3 +125,54 @@ def test_delivery_callbacks_track_acknowledgements_and_failures():
     assert failing_producer.stats.failed == 1
     assert failing_producer.stats.last_error == "Broker timeout"
     assert fail_reports[0].ok is False
+
+
+def test_retry_policy_config_mapping_and_validation():
+    config = KafkaProducerConfig(
+        retry_policy=ProducerRetryPolicy(retries=8, retry_backoff_ms=100, delivery_timeout_ms=15000)
+    )
+    confluent = config.to_confluent_config()
+
+    assert confluent["retries"] == 8
+    assert confluent["retry.backoff.ms"] == 100
+    assert confluent["delivery.timeout.ms"] == 15000
+    assert confluent["enable.idempotence"] is True
+
+    with pytest.raises(ValueError, match="enable_idempotence requires acks='all'"):
+        KafkaProducerConfig(acks="1", retry_policy=ProducerRetryPolicy(enable_idempotence=True))
+
+    with pytest.raises(ValueError, match="retries must be a non-negative integer"):
+        ProducerRetryPolicy(retries=-1)
+
+
+def test_producer_retries_and_recovers_on_transient_buffer_error():
+    class FlakyBufferTransport(RecordingTransport):
+        def __init__(self, fail_times: int) -> None:
+            super().__init__()
+            self.remaining_failures = fail_times
+
+        def produce(self, topic, value, key=None, on_delivery=None):
+            if self.remaining_failures > 0:
+                self.remaining_failures -= 1
+                raise BufferError("Local queue full")
+            super().produce(topic, value, key=key, on_delivery=on_delivery)
+
+    transport = FlakyBufferTransport(fail_times=2)
+    producer = KafkaEventProducer(
+        KafkaProducerConfig(
+            retry_policy=ProducerRetryPolicy(buffer_retries=2, buffer_backoff_s=0.0)
+        ),
+        transport=transport,
+    )
+    producer.send_event(make_purchase_event(Random(5)))
+    assert len(transport.messages) == 1
+
+    exhausted_transport = FlakyBufferTransport(fail_times=3)
+    exhausted_producer = KafkaEventProducer(
+        KafkaProducerConfig(
+            retry_policy=ProducerRetryPolicy(buffer_retries=1, buffer_backoff_s=0.0)
+        ),
+        transport=exhausted_transport,
+    )
+    with pytest.raises(BufferError, match="Local queue full"):
+        exhausted_producer.send_event(make_purchase_event(Random(5)))

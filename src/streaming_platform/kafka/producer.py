@@ -2,8 +2,9 @@
 
 import logging
 import os
+import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from confluent_kafka import Producer
@@ -46,6 +47,31 @@ def _require_non_empty(value: str, name: str) -> str:
 
 
 @dataclass(frozen=True)
+class ProducerRetryPolicy:
+    """Retry and idempotence configuration for Kafka producers."""
+
+    retries: int = 5
+    retry_backoff_ms: int = 200
+    delivery_timeout_ms: int = 30_000
+    enable_idempotence: bool = True
+    buffer_retries: int = 3
+    buffer_backoff_s: float = 0.05
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("retries", self.retries),
+            ("retry_backoff_ms", self.retry_backoff_ms),
+            ("buffer_retries", self.buffer_retries),
+        ):
+            if isinstance(value, bool) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        if isinstance(self.delivery_timeout_ms, bool) or self.delivery_timeout_ms < 1000:
+            raise ValueError("delivery_timeout_ms must be at least 1000")
+        if isinstance(self.buffer_backoff_s, bool) or self.buffer_backoff_s < 0:
+            raise ValueError("buffer_backoff_s must be non-negative")
+
+
+@dataclass(frozen=True)
 class KafkaProducerConfig:
     """Configuration for producing streaming events to Kafka."""
 
@@ -54,6 +80,7 @@ class KafkaProducerConfig:
     client_id: str = "streaming-platform-producer"
     acks: str = "all"
     linger_ms: int = 10
+    retry_policy: ProducerRetryPolicy = field(default_factory=ProducerRetryPolicy)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -68,6 +95,10 @@ class KafkaProducerConfig:
             raise ValueError(f"Unsupported acks {self.acks!r}; expected one of: {allowed}")
         if isinstance(self.linger_ms, bool) or self.linger_ms < 0:
             raise ValueError("linger_ms must be a non-negative integer")
+        if self.retry_policy.enable_idempotence and self.acks not in ("all", "-1"):
+            raise ValueError("enable_idempotence requires acks='all'")
+        if self.retry_policy.enable_idempotence and self.retry_policy.retries < 1:
+            raise ValueError("enable_idempotence requires retries >= 1")
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "KafkaProducerConfig":
@@ -87,6 +118,10 @@ class KafkaProducerConfig:
             "client.id": self.client_id,
             "acks": self.acks,
             "linger.ms": self.linger_ms,
+            "retries": self.retry_policy.retries,
+            "retry.backoff.ms": self.retry_policy.retry_backoff_ms,
+            "delivery.timeout.ms": self.retry_policy.delivery_timeout_ms,
+            "enable.idempotence": self.retry_policy.enable_idempotence,
         }
 
 
@@ -195,16 +230,32 @@ class KafkaEventProducer:
             self._on_delivery(report)
 
     def send_event(self, event: StreamEvent | Mapping[str, Any]) -> None:
-        """Encode and enqueue a single event for delivery to Kafka."""
+        """Encode and enqueue a single event, retrying on local queue BufferError."""
         encoded = serialize_event(event)
         key = serialize_key(event)
-        self._transport.produce(
-            self.config.topic,
-            value=encoded,
-            key=key,
-            on_delivery=self._handle_delivery,
-        )
-        self._transport.poll(0)
+        policy = self.config.retry_policy
+
+        for attempt in range(policy.buffer_retries + 1):
+            try:
+                self._transport.produce(
+                    self.config.topic,
+                    value=encoded,
+                    key=key,
+                    on_delivery=self._handle_delivery,
+                )
+                self._transport.poll(0)
+                return
+            except BufferError:
+                if attempt >= policy.buffer_retries:
+                    raise
+                backoff = policy.buffer_backoff_s * (2**attempt)
+                self._logger.warning(
+                    "Producer queue full; polling and retrying",
+                    extra={"fields": {"attempt": attempt + 1, "backoff_s": backoff}},
+                )
+                self._transport.poll(backoff)
+                if backoff > 0:
+                    time.sleep(backoff)
 
     def send_batch(self, events: Iterable[StreamEvent | Mapping[str, Any]]) -> int:
         """Send an iterable of events and flush the producer queue."""
