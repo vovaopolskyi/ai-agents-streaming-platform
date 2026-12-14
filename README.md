@@ -4,9 +4,9 @@ A learning project for generating synthetic e-commerce events and, eventually,
 diagnosing a streaming pipeline with an AI assistant.
 
 The current implementation includes a local synthetic event generator and
-validator plus a single-node Apache Kafka KRaft Docker Compose environment.
-Kafka Python clients, Flink jobs, object storage, monitoring, and AI
-integrations are future components.
+validator, a single-node Apache Kafka KRaft Docker Compose environment, and
+Kafka producer/consumer adapters using `confluent-kafka`. Apache Flink jobs,
+object storage, monitoring, and AI integrations are future components.
 
 ## Repository structure
 
@@ -18,17 +18,19 @@ integrations are future components.
 |   |-- dev.py               # Cross-platform dev runner (Docker, tests, lint)
 |   |-- events.py            # Purchase, click, and view event schemas and factories
 |   |-- generator.py         # Event stream iterator and CLI entrypoint
+|   |-- kafka/               # Kafka serialization, producer, consumer, and offset example
 |   |-- logging_utils.py     # Structured JSON stderr logging configuration
 |   |-- validation.py        # Runtime event parsing and schema validation
 |   `-- writer.py            # NDJSON output writer and event counters
 |-- tests/
 |   |-- fixtures/            # Reusable valid and invalid event JSON fixtures
-|   `-- test_*.py            # Event, config, writer, validation, logging, CLI, compose checks
+|   `-- test_*.py            # Event, config, writer, validation, logging, CLI, Kafka checks
 |-- .github/workflows/
 |   `-- python-ci.yml        # Install, tests, lint, and formatting on pushes/PRs
 |-- docs/
 |   |-- ARCHITECTURE.md           # Initial architecture decision and planned pipeline
 |   |-- ADR_002_ERROR_HANDLING.md # Error-handling, logging, and dead-letter strategy
+|   |-- ADR_003_PARTITION_KEY.md  # Partition key (user_id) and manual commit ADR
 |   |-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
 |   |-- KAFKA_LISTENERS.md        # Local Kafka KRaft listener and port mapping guide
 |   |-- KAFKA_TROUBLESHOOTING.md  # Common Kafka startup and Docker Compose fixes
@@ -147,14 +149,20 @@ Start the single-node KRaft Kafka broker and initialize default topics (`purchas
 .\.venv\Scripts\python.exe -m streaming_platform.dev clean
 ```
 
-On Linux/macOS you can also use `make up`, `make topics-list`, `make health`, and `make clean`. To run the live Docker Compose smoke test:
+On Linux/macOS you can also use `make up`, `make topics-list`, `make health`, and `make clean`. To run the live Docker Compose and Kafka producer/consumer integration tests:
 
 ```powershell
 $env:RUN_DOCKER_TESTS = '1'
-.\.venv\Scripts\python.exe -m pytest tests/test_docker_compose.py -v
+.\.venv\Scripts\python.exe -m pytest tests/test_docker_compose.py tests/test_kafka_integration.py -v
 ```
 
-See [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
+Run the manual offset commit consumer example against the running Kafka broker:
+
+```powershell
+.\.venv\Scripts\python.exe -m streaming_platform.kafka.manual_offset_example --topic purchases --max-messages 5
+```
+
+See [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
 
 ## Architecture decision
 
@@ -204,10 +212,10 @@ Those integration criteria have not been demonstrated by this local generator.
 ## Current limitations
 
 Events can be generated, validated at runtime with `parse_event()`, written to
-NDJSON files, and backed by a local Kafka broker (`docker-compose.yml`), but
-Kafka Python producer/consumer adapters are not implemented yet. `.env.example`
-documents generator, Kafka, and future service settings. There is no streaming
-job, diagnostic assistant, or deployment automation yet.
+NDJSON files, and published/consumed via Kafka (`streaming_platform.kafka`),
+but Apache Flink stream processing jobs, S3/MinIO object storage, metrics
+collection, and AI diagnostic agents are not implemented yet. `.env.example`
+documents generator, Kafka, and future service settings.
 
 Exactly-once processing is an unverified target for a future source/sink
 configuration. Use synthetic data only and keep real credentials outside Git.
