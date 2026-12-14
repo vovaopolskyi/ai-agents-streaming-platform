@@ -1,5 +1,6 @@
 """Kafka producer adapter wrapping confluent-kafka behind a testable interface."""
 
+import logging
 import os
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -11,6 +12,30 @@ from streaming_platform.events import StreamEvent
 from streaming_platform.kafka.serialization import serialize_event, serialize_key
 
 VALID_ACKS = ("0", "1", "all", "-1")
+
+
+@dataclass(frozen=True)
+class DeliveryReport:
+    """Outcome of a single Kafka producer delivery attempt."""
+
+    topic: str
+    partition: int | None
+    offset: int | None
+    key: str | None
+    error: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.error is None
+
+
+@dataclass
+class DeliveryStats:
+    """Tracks acknowledged and failed message deliveries."""
+
+    acknowledged: int = 0
+    failed: int = 0
+    last_error: str | None = None
 
 
 def _require_non_empty(value: str, name: str) -> str:
@@ -108,6 +133,14 @@ class ConfluentProducerAdapter:
         return self._producer.flush(timeout)
 
 
+def _decode_key(raw_key: Any) -> str | None:
+    if raw_key is None:
+        return None
+    if isinstance(raw_key, bytes):
+        return raw_key.decode("utf-8", errors="replace")
+    return str(raw_key)
+
+
 class KafkaEventProducer:
     """High-level event producer decoupled from confluent_kafka internals."""
 
@@ -115,15 +148,62 @@ class KafkaEventProducer:
         self,
         config: KafkaProducerConfig,
         transport: ProducerTransport | None = None,
+        on_delivery: Callable[[DeliveryReport], None] | None = None,
+        logger: logging.Logger | None = None,
     ) -> None:
         self.config = config
         self._transport = ConfluentProducerAdapter(config) if transport is None else transport
+        self._on_delivery = on_delivery
+        self._logger = logger or logging.getLogger("streaming_platform.kafka.producer")
+        self.stats = DeliveryStats()
+
+    def _handle_delivery(self, err: Any, msg: Any) -> None:
+        report = DeliveryReport(
+            topic=msg.topic() if msg is not None else self.config.topic,
+            partition=msg.partition() if msg is not None else None,
+            offset=msg.offset() if msg is not None else None,
+            key=_decode_key(msg.key()) if msg is not None else None,
+            error=str(err) if err is not None else None,
+        )
+        if report.ok:
+            self.stats.acknowledged += 1
+            self._logger.debug(
+                "Kafka message delivered",
+                extra={
+                    "fields": {
+                        "topic": report.topic,
+                        "partition": report.partition,
+                        "offset": report.offset,
+                        "key": report.key,
+                    }
+                },
+            )
+        else:
+            self.stats.failed += 1
+            self.stats.last_error = report.error
+            self._logger.error(
+                "Kafka message delivery failed",
+                extra={
+                    "fields": {
+                        "topic": report.topic,
+                        "key": report.key,
+                        "error": report.error,
+                    }
+                },
+            )
+        if self._on_delivery is not None:
+            self._on_delivery(report)
 
     def send_event(self, event: StreamEvent | Mapping[str, Any]) -> None:
         """Encode and enqueue a single event for delivery to Kafka."""
         encoded = serialize_event(event)
         key = serialize_key(event)
-        self._transport.produce(self.config.topic, value=encoded, key=key)
+        self._transport.produce(
+            self.config.topic,
+            value=encoded,
+            key=key,
+            on_delivery=self._handle_delivery,
+        )
         self._transport.poll(0)
 
     def send_batch(self, events: Iterable[StreamEvent | Mapping[str, Any]]) -> int:
