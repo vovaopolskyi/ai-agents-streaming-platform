@@ -3,10 +3,10 @@
 A learning project for generating synthetic e-commerce events and, eventually,
 diagnosing a streaming pipeline with an AI assistant.
 
-The current implementation is a local Python package that generates synthetic
-e-commerce events (`purchase`, `click`, and `view`) as newline-delimited JSON to
-standard output or an output file. Kafka, Flink, object storage, monitoring, and
-AI integrations are future components.
+The current implementation includes a local synthetic event generator and
+validator plus a single-node Apache Kafka KRaft Docker Compose environment.
+Kafka Python clients, Flink jobs, object storage, monitoring, and AI
+integrations are future components.
 
 ## Repository structure
 
@@ -15,6 +15,7 @@ AI integrations are future components.
 |-- src/streaming_platform/
 |   |-- __init__.py          # Package marker
 |   |-- config.py            # GeneratorConfig, env loading, and input validation
+|   |-- dev.py               # Cross-platform dev runner (Docker, tests, lint)
 |   |-- events.py            # Purchase, click, and view event schemas and factories
 |   |-- generator.py         # Event stream iterator and CLI entrypoint
 |   |-- logging_utils.py     # Structured JSON stderr logging configuration
@@ -22,13 +23,20 @@ AI integrations are future components.
 |   `-- writer.py            # NDJSON output writer and event counters
 |-- tests/
 |   |-- fixtures/            # Reusable valid and invalid event JSON fixtures
-|   `-- test_*.py            # Event, config, writer, validation, logging, and CLI checks
+|   `-- test_*.py            # Event, config, writer, validation, logging, CLI, compose checks
 |-- .github/workflows/
 |   `-- python-ci.yml        # Install, tests, lint, and formatting on pushes/PRs
 |-- docs/
 |   |-- ARCHITECTURE.md           # Initial architecture decision and planned pipeline
 |   |-- ADR_002_ERROR_HANDLING.md # Error-handling, logging, and dead-letter strategy
-|   `-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
+|   |-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
+|   |-- KAFKA_LISTENERS.md        # Local Kafka KRaft listener and port mapping guide
+|   |-- KAFKA_TROUBLESHOOTING.md  # Common Kafka startup and Docker Compose fixes
+|   |-- NETWORK_TOPOLOGY.md       # Host and Docker bridge network diagram
+|   `-- TOPIC_NAMING.md           # Topic naming, partitions, and retention rules
+|-- docker-compose.yml            # Single-node local Kafka KRaft environment
+|-- infra/kafka/                  # Kafka topic initialization scripts
+|-- Makefile                      # Linux/macOS shortcuts for compose and checks
 |-- .env.example             # Example generator and future service settings
 |-- .gitignore               # Excludes environments, secrets, and local planning files
 |-- pyproject.toml           # Package metadata, dependencies, and tool configuration
@@ -127,6 +135,26 @@ Configure defaults with environment variables and override count on the CLI:
 GENERATOR_EVENT_TYPES="click,view" GENERATOR_SEED="7" .venv/bin/python -m streaming_platform.generator --count 5
 ```
 
+## Local Kafka environment
+
+Start the single-node KRaft Kafka broker and initialize default topics (`purchases`, `events.raw`, `events.dlq`):
+
+```powershell
+.\.venv\Scripts\python.exe -m streaming_platform.dev up
+.\.venv\Scripts\python.exe -m streaming_platform.dev topics-list
+.\.venv\Scripts\python.exe -m streaming_platform.dev health
+.\.venv\Scripts\python.exe -m streaming_platform.dev clean
+```
+
+On Linux/macOS you can also use `make up`, `make topics-list`, `make health`, and `make clean`. To run the live Docker Compose smoke test:
+
+```powershell
+$env:RUN_DOCKER_TESTS = '1'
+.\.venv\Scripts\python.exe -m pytest tests/test_docker_compose.py -v
+```
+
+See [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
+
 ## Architecture decision
 
 The accepted [initial architecture decision](docs/ARCHITECTURE.md) records the
@@ -174,11 +202,11 @@ Those integration criteria have not been demonstrated by this local generator.
 
 ## Current limitations
 
-Events can be emitted to standard output or local NDJSON files and validated at
-runtime with `parse_event()`, but are not yet sent to a broker. `.env.example`
-documents generator and future service settings; the generator reads
-`GENERATOR_*` and `LOG_LEVEL` variables only. There is no streaming job,
-diagnostic assistant, or deployment automation yet.
+Events can be generated, validated at runtime with `parse_event()`, written to
+NDJSON files, and backed by a local Kafka broker (`docker-compose.yml`), but
+Kafka Python producer/consumer adapters are not implemented yet. `.env.example`
+documents generator, Kafka, and future service settings. There is no streaming
+job, diagnostic assistant, or deployment automation yet.
 
 Exactly-once processing is an unverified target for a future source/sink
 configuration. Use synthetic data only and keep real credentials outside Git.

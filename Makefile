@@ -1,0 +1,38 @@
+.PHONY: up down clean ps logs topics-init topics-list health test lint format check
+
+PYTHON ?= python
+
+up:
+	docker compose up -d --wait
+
+down:
+	docker compose down
+
+clean:
+	docker compose down --volumes --remove-orphans
+
+ps:
+	docker compose ps
+
+logs:
+	docker compose logs --tail=100
+
+topics-init:
+	docker compose exec -T kafka /bin/sh /infra/kafka/init-topics.sh
+
+topics-list:
+	docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
+
+health:
+	docker compose exec -T kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
+
+test:
+	$(PYTHON) -m pytest -q
+
+lint:
+	$(PYTHON) -m ruff check .
+
+format:
+	$(PYTHON) -m ruff format --check .
+
+check: test lint format
