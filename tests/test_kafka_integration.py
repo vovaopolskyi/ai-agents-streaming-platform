@@ -1,11 +1,17 @@
 import os
 import subprocess
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
 from streaming_platform.dev import find_docker_executable
 from streaming_platform.generator import generate
+from streaming_platform.kafka.consumer import (
+    ConsumedMessage,
+    KafkaConsumerConfig,
+    KafkaEventConsumer,
+)
 from streaming_platform.kafka.producer import (
     DeliveryReport,
     KafkaEventProducer,
@@ -70,3 +76,34 @@ def test_live_kafka_producer_delivers_mixed_events(kafka_bootstrap):
     assert len(reports) == 6
     assert all(report.ok and report.topic == "events.raw" for report in reports)
     assert all(report.offset is not None and report.offset >= 0 for report in reports)
+
+
+def test_live_kafka_consumer_round_trip_and_manual_commit(kafka_bootstrap):
+    events = list(generate(5, seed=99, event_types=("purchase",)))
+    producer_config = KafkaProducerConfig(bootstrap_servers=kafka_bootstrap, topic="purchases")
+    with KafkaEventProducer(producer_config) as producer:
+        sent = producer.send_batch(events)
+    assert sent == 5
+
+    received: list[ConsumedMessage] = []
+    consumer_config = KafkaConsumerConfig(
+        bootstrap_servers=kafka_bootstrap,
+        topics=("purchases",),
+        group_id=f"integration-test-{uuid4().hex[:8]}",
+        auto_offset_reset="earliest",
+        enable_auto_commit=False,
+        poll_timeout_s=1.0,
+    )
+    with KafkaEventConsumer(consumer_config) as consumer:
+        processed = consumer.consume_with_manual_commit(
+            received.append,
+            max_messages=5,
+            empty_polls_limit=15,
+        )
+
+    assert processed == 5
+    assert consumer.stats.consumed == 5
+    assert consumer.stats.invalid == 0
+    assert {item.event.event_id for item in received} == {e["event_id"] for e in events}
+    for item in received:
+        assert item.key == str(item.event.user_id)
