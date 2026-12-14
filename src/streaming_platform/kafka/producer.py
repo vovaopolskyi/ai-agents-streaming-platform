@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from confluent_kafka import Producer
 
 from streaming_platform.events import StreamEvent
+from streaming_platform.kafka import require_non_empty
 from streaming_platform.kafka.serialization import serialize_event, serialize_key
 
 VALID_ACKS = ("0", "1", "all", "-1")
@@ -37,13 +38,6 @@ class DeliveryStats:
     acknowledged: int = 0
     failed: int = 0
     last_error: str | None = None
-
-
-def _require_non_empty(value: str, name: str) -> str:
-    stripped = value.strip()
-    if not stripped:
-        raise ValueError(f"{name} must be a non-empty string")
-    return stripped
 
 
 @dataclass(frozen=True)
@@ -86,10 +80,10 @@ class KafkaProducerConfig:
         object.__setattr__(
             self,
             "bootstrap_servers",
-            _require_non_empty(self.bootstrap_servers, "bootstrap_servers"),
+            require_non_empty(self.bootstrap_servers, "bootstrap_servers"),
         )
-        object.__setattr__(self, "topic", _require_non_empty(self.topic, "topic"))
-        object.__setattr__(self, "client_id", _require_non_empty(self.client_id, "client_id"))
+        object.__setattr__(self, "topic", require_non_empty(self.topic, "topic"))
+        object.__setattr__(self, "client_id", require_non_empty(self.client_id, "client_id"))
         if self.acks not in VALID_ACKS:
             allowed = ", ".join(VALID_ACKS)
             raise ValueError(f"Unsupported acks {self.acks!r}; expected one of: {allowed}")
