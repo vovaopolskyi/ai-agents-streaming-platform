@@ -82,6 +82,13 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
         "/bin/sh",
         "/opt/flink/submit-sql.sh",
     ),
+    "replay": lambda: [
+        sys.executable,
+        "-m",
+        "streaming_platform.replay",
+        "--input",
+        "tests/fixtures/valid_events.json",
+    ],
     "test": lambda: [sys.executable, "-m", "pytest", "-q"],
     "lint": lambda: [sys.executable, "-m", "ruff", "check", "."],
     "format": lambda: [sys.executable, "-m", "ruff", "format", "--check", "."],
