@@ -63,3 +63,24 @@ def test_compose_renders_flink_services_when_docker_available():
     assert {"flink-jobmanager", "flink-taskmanager"}.issubset(rendered["services"])
     assert "1.20.1" in rendered["services"]["flink-jobmanager"]["image"]
     assert "1.20.1" in rendered["services"]["flink-taskmanager"]["image"]
+
+
+def test_kafka_source_sql_maps_all_event_contract_fields():
+    sql = (REPO_ROOT / "infra" / "flink" / "sql" / "01_kafka_source.sql").read_text(
+        encoding="utf-8"
+    )
+
+    for field in (
+        "`event_id` STRING",
+        "`event_type` STRING",
+        "`user_id` INT",
+        "`amount` INT",
+        "`page` STRING",
+        "`element` STRING",
+        "`duration_ms` INT",
+        "`timestamp` STRING",
+        "`schema_version` STRING",
+    ):
+        assert field in sql
+    assert "'properties.bootstrap.servers' = 'kafka:29092'" in sql
+    assert "'json.ignore-parse-errors' = 'false'" in sql
