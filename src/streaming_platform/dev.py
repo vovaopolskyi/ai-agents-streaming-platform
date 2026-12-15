@@ -67,6 +67,7 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
         "--bootstrap-server",
         "localhost:9092",
     ),
+    "flink-health": lambda: [sys.executable, "-m", "streaming_platform.flink.health"],
     "test": lambda: [sys.executable, "-m", "pytest", "-q"],
     "lint": lambda: [sys.executable, "-m", "ruff", "check", "."],
     "format": lambda: [sys.executable, "-m", "ruff", "format", "--check", "."],

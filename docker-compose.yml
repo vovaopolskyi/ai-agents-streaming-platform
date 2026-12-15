@@ -78,6 +78,12 @@ services:
         rest.address: 0.0.0.0
         rest.bind-address: 0.0.0.0
         rest.port: 8081
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
     networks:
       - streaming-network
 
