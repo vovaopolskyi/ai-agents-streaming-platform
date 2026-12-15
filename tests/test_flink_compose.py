@@ -84,3 +84,10 @@ def test_kafka_source_sql_maps_all_event_contract_fields():
         assert field in sql
     assert "'properties.bootstrap.servers' = 'kafka:29092'" in sql
     assert "'json.ignore-parse-errors' = 'false'" in sql
+
+
+def test_print_sink_sql_uses_print_connector():
+    sql = (REPO_ROOT / "infra" / "flink" / "sql" / "02_print_sink.sql").read_text(encoding="utf-8")
+
+    assert "CREATE TABLE IF NOT EXISTS print_events_sink" in sql
+    assert "'connector' = 'print'" in sql
