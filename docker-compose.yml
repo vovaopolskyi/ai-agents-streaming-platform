@@ -72,6 +72,8 @@ services:
     ports:
       - "8081:8081"
     command: jobmanager
+    volumes:
+      - ./infra/flink/sql:/opt/flink/sql:ro
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager

@@ -68,6 +68,13 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
         "localhost:9092",
     ),
     "flink-health": lambda: [sys.executable, "-m", "streaming_platform.flink.health"],
+    "flink-sql": lambda: _docker_compose(
+        "exec",
+        "flink-jobmanager",
+        "/opt/flink/bin/sql-client.sh",
+        "-i",
+        "/opt/flink/sql/00_bootstrap.sql",
+    ),
     "test": lambda: [sys.executable, "-m", "pytest", "-q"],
     "lint": lambda: [sys.executable, "-m", "ruff", "check", "."],
     "format": lambda: [sys.executable, "-m", "ruff", "format", "--check", "."],

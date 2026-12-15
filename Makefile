@@ -1,4 +1,4 @@
-.PHONY: up down clean ps logs topics-init topics-list health flink-health test lint format check
+.PHONY: up down clean ps logs topics-init topics-list health flink-health flink-sql test lint format check
 
 PYTHON ?= python
 
@@ -28,6 +28,9 @@ health:
 
 flink-health:
 	$(PYTHON) -m streaming_platform.flink.health
+
+flink-sql:
+	docker compose exec flink-jobmanager /opt/flink/bin/sql-client.sh -i /opt/flink/sql/00_bootstrap.sql
 
 test:
 	$(PYTHON) -m pytest -q
