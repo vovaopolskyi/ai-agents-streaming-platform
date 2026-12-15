@@ -4,9 +4,10 @@ A learning project for generating synthetic e-commerce events and, eventually,
 diagnosing a streaming pipeline with an AI assistant.
 
 The current implementation includes a local synthetic event generator and
-validator, a single-node Apache Kafka KRaft Docker Compose environment, and
-Kafka producer/consumer adapters using `confluent-kafka`. Apache Flink jobs,
-object storage, monitoring, and AI integrations are future components.
+validator, a single-node Apache Kafka KRaft Docker Compose environment, Kafka
+producer/consumer adapters using `confluent-kafka`, and an initial Apache Flink
+1.20.1 SQL source-to-sink streaming job. S3/MinIO landing, checkpoints,
+monitoring, and AI diagnostics are future components.
 
 ## Repository structure
 
@@ -17,14 +18,16 @@ object storage, monitoring, and AI integrations are future components.
 |   |-- config.py            # GeneratorConfig, env loading, and input validation
 |   |-- dev.py               # Cross-platform dev runner (Docker, tests, lint)
 |   |-- events.py            # Purchase, click, and view event schemas and factories
+|   |-- flink/               # Flink REST API health probe
 |   |-- generator.py         # Event stream iterator and CLI entrypoint
 |   |-- kafka/               # Kafka serialization, producer, consumer, and offset example
 |   |-- logging_utils.py     # Structured JSON stderr logging configuration
+|   |-- replay.py            # Sample dataset replay CLI into Kafka
 |   |-- validation.py        # Runtime event parsing and schema validation
 |   `-- writer.py            # NDJSON output writer and event counters
 |-- tests/
 |   |-- fixtures/            # Reusable valid and invalid event JSON fixtures
-|   `-- test_*.py            # Event, config, writer, validation, logging, CLI, Kafka checks
+|   `-- test_*.py            # Event, config, writer, validation, logging, CLI, Kafka, Flink checks
 |-- .github/workflows/
 |   `-- python-ci.yml        # Install, tests, lint, and formatting on pushes/PRs
 |-- docs/
@@ -32,12 +35,15 @@ object storage, monitoring, and AI integrations are future components.
 |   |-- ADR_002_ERROR_HANDLING.md # Error-handling, logging, and dead-letter strategy
 |   |-- ADR_003_PARTITION_KEY.md  # Partition key (user_id) and manual commit ADR
 |   |-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
+|   |-- FLINK_WEB_UI.md           # Apache Flink Web UI and SQL job walkthrough
 |   |-- KAFKA_LISTENERS.md        # Local Kafka KRaft listener and port mapping guide
 |   |-- KAFKA_TROUBLESHOOTING.md  # Common Kafka startup and Docker Compose fixes
 |   |-- NETWORK_TOPOLOGY.md       # Host and Docker bridge network diagram
 |   `-- TOPIC_NAMING.md           # Topic naming, partitions, and retention rules
-|-- docker-compose.yml            # Single-node local Kafka KRaft environment
-|-- infra/kafka/                  # Kafka topic initialization scripts
+|-- docker-compose.yml            # Local Kafka KRaft and Apache Flink 1.20.1 stack
+|-- infra/
+|   |-- flink/                    # Flink Dockerfile, SQL definitions, and submit script
+|   `-- kafka/                    # Kafka topic initialization scripts
 |-- Makefile                      # Linux/macOS shortcuts for compose and checks
 |-- .env.example             # Example generator and future service settings
 |-- .gitignore               # Excludes environments, secrets, sample data, and local plans
@@ -149,11 +155,19 @@ Start the single-node KRaft Kafka broker and initialize default topics (`purchas
 .\.venv\Scripts\python.exe -m streaming_platform.dev clean
 ```
 
-On Linux/macOS you can also use `make up`, `make topics-list`, `make health`, and `make clean`. To run the live Docker Compose and Kafka producer/consumer integration tests:
+On Linux/macOS you can also use `make up`, `make topics-list`, `make health`, `make flink-health`, `make replay`, `make flink-submit`, and `make clean`. To run the live Docker Compose, Kafka, and Flink integration tests:
 
 ```powershell
 $env:RUN_DOCKER_TESTS = '1'
-.\.venv\Scripts\python.exe -m pytest tests/test_docker_compose.py tests/test_kafka_integration.py -v
+.\.venv\Scripts\python.exe -m pytest tests/test_docker_compose.py tests/test_kafka_integration.py tests/test_flink_smoke.py -v
+```
+
+Submit the initial Kafka-to-print Flink SQL job and replay sample events:
+
+```powershell
+.\.venv\Scripts\python.exe -m streaming_platform.dev flink-health
+.\.venv\Scripts\python.exe -m streaming_platform.dev replay
+.\.venv\Scripts\python.exe -m streaming_platform.dev flink-submit
 ```
 
 Run the manual offset commit consumer example against the running Kafka broker:
@@ -162,7 +176,7 @@ Run the manual offset commit consumer example against the running Kafka broker:
 .\.venv\Scripts\python.exe -m streaming_platform.kafka.manual_offset_example --topic purchases --max-messages 5
 ```
 
-See [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
+See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
 
 ## Architecture decision
 
@@ -212,10 +226,11 @@ Those integration criteria have not been demonstrated by this local generator.
 ## Current limitations
 
 Events can be generated, validated at runtime with `parse_event()`, written to
-NDJSON files, and published/consumed via Kafka (`streaming_platform.kafka`),
-but Apache Flink stream processing jobs, S3/MinIO object storage, metrics
-collection, and AI diagnostic agents are not implemented yet. `.env.example`
-documents generator, Kafka, and future service settings.
+NDJSON files, published/consumed via Kafka (`streaming_platform.kafka`), and
+streamed through the initial Flink SQL `kafka_events_raw -> print_events_sink`
+job, but Flink window aggregations, checkpoints, S3/MinIO landing, metrics
+alerts, and AI diagnostic agents are not implemented yet. `.env.example`
+documents generator, Kafka, Flink, and future service settings.
 
 Exactly-once processing is an unverified target for a future source/sink
 configuration. Use synthetic data only and keep real credentials outside Git.
