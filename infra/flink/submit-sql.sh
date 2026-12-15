@@ -19,7 +19,7 @@ done
 if [ "$#" -gt 0 ]; then
   SQL_FILES="$*"
 else
-  SQL_FILES="${SQL_DIR}/00_bootstrap.sql ${SQL_DIR}/01_kafka_source.sql ${SQL_DIR}/02_print_sink.sql"
+  SQL_FILES="${SQL_DIR}/00_bootstrap.sql ${SQL_DIR}/01_kafka_source.sql ${SQL_DIR}/02_print_sink.sql ${SQL_DIR}/03_source_to_sink.sql"
 fi
 
 : > "${COMBINED_SQL}"

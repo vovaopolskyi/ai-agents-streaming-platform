@@ -100,3 +100,13 @@ def test_submit_sql_script_uses_lf_and_invokes_sql_client():
     script = raw.decode("utf-8")
     assert "/overview" in script
     assert "/opt/flink/bin/sql-client.sh -f" in script
+    assert "03_source_to_sink.sql" in script
+
+
+def test_source_to_sink_query_connects_kafka_source_to_print_sink():
+    sql = (REPO_ROOT / "infra" / "flink" / "sql" / "03_source_to_sink.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "INSERT INTO print_events_sink" in sql
+    assert "FROM kafka_events_raw" in sql
