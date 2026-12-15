@@ -104,13 +104,27 @@ def build_dev_command(name: str) -> list[str]:
     return builder()
 
 
+def build_docker_env(docker_exe: str | None = None) -> dict[str, str]:
+    """Return an environment with Docker's bin directory on PATH for BuildKit helpers."""
+    env = os.environ.copy()
+    exe = find_docker_executable() if docker_exe is None else docker_exe
+    docker_dir = str(Path(exe).parent)
+    current_path = env.get("PATH", "")
+    if docker_dir and docker_dir not in current_path.split(os.pathsep):
+        env["PATH"] = f"{docker_dir}{os.pathsep}{current_path}" if current_path else docker_dir
+    return env
+
+
 def run_dev_command(name: str, *, dry_run: bool = False) -> int:
     """Execute (or print when dry_run=True) a named developer command."""
     cmd = build_dev_command(name)
     if dry_run:
         print(" ".join(cmd))
         return 0
-    result = subprocess.run(cmd, check=False)
+    if Path(cmd[0]).stem.lower() == "docker":
+        result = subprocess.run(cmd, check=False, env=build_docker_env(cmd[0]))
+    else:
+        result = subprocess.run(cmd, check=False)
     return result.returncode
 
 
