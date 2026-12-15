@@ -91,3 +91,12 @@ def test_print_sink_sql_uses_print_connector():
 
     assert "CREATE TABLE IF NOT EXISTS print_events_sink" in sql
     assert "'connector' = 'print'" in sql
+
+
+def test_submit_sql_script_uses_lf_and_invokes_sql_client():
+    raw = (REPO_ROOT / "infra" / "flink" / "submit-sql.sh").read_bytes()
+
+    assert b"\r\n" not in raw
+    script = raw.decode("utf-8")
+    assert "/overview" in script
+    assert "/opt/flink/bin/sql-client.sh -f" in script

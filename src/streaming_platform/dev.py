@@ -75,6 +75,13 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
         "-i",
         "/opt/flink/sql/00_bootstrap.sql",
     ),
+    "flink-submit": lambda: _docker_compose(
+        "exec",
+        "-T",
+        "flink-jobmanager",
+        "/bin/sh",
+        "/opt/flink/submit-sql.sh",
+    ),
     "test": lambda: [sys.executable, "-m", "pytest", "-q"],
     "lint": lambda: [sys.executable, "-m", "ruff", "check", "."],
     "format": lambda: [sys.executable, "-m", "ruff", "format", "--check", "."],

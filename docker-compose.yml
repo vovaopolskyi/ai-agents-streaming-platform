@@ -74,6 +74,7 @@ services:
     command: jobmanager
     volumes:
       - ./infra/flink/sql:/opt/flink/sql:ro
+      - ./infra/flink/submit-sql.sh:/opt/flink/submit-sql.sh:ro
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
