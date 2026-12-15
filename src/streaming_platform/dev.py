@@ -67,6 +67,28 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
         "--bootstrap-server",
         "localhost:9092",
     ),
+    "flink-health": lambda: [sys.executable, "-m", "streaming_platform.flink.health"],
+    "flink-sql": lambda: _docker_compose(
+        "exec",
+        "flink-jobmanager",
+        "/opt/flink/bin/sql-client.sh",
+        "-i",
+        "/opt/flink/sql/00_bootstrap.sql",
+    ),
+    "flink-submit": lambda: _docker_compose(
+        "exec",
+        "-T",
+        "flink-jobmanager",
+        "/bin/sh",
+        "/opt/flink/submit-sql.sh",
+    ),
+    "replay": lambda: [
+        sys.executable,
+        "-m",
+        "streaming_platform.replay",
+        "--input",
+        "tests/fixtures/valid_events.json",
+    ],
     "test": lambda: [sys.executable, "-m", "pytest", "-q"],
     "lint": lambda: [sys.executable, "-m", "ruff", "check", "."],
     "format": lambda: [sys.executable, "-m", "ruff", "format", "--check", "."],
@@ -82,13 +104,27 @@ def build_dev_command(name: str) -> list[str]:
     return builder()
 
 
+def build_docker_env(docker_exe: str | None = None) -> dict[str, str]:
+    """Return an environment with Docker's bin directory on PATH for BuildKit helpers."""
+    env = os.environ.copy()
+    exe = find_docker_executable() if docker_exe is None else docker_exe
+    docker_dir = str(Path(exe).parent)
+    current_path = env.get("PATH", "")
+    if docker_dir and docker_dir not in current_path.split(os.pathsep):
+        env["PATH"] = f"{docker_dir}{os.pathsep}{current_path}" if current_path else docker_dir
+    return env
+
+
 def run_dev_command(name: str, *, dry_run: bool = False) -> int:
     """Execute (or print when dry_run=True) a named developer command."""
     cmd = build_dev_command(name)
     if dry_run:
         print(" ".join(cmd))
         return 0
-    result = subprocess.run(cmd, check=False)
+    if Path(cmd[0]).stem.lower() == "docker":
+        result = subprocess.run(cmd, check=False, env=build_docker_env(cmd[0]))
+    else:
+        result = subprocess.run(cmd, check=False)
     return result.returncode
 
 

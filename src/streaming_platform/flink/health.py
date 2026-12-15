@@ -1,0 +1,127 @@
+"""Flink JobManager REST API health probe."""
+
+import argparse
+import json
+import os
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+DEFAULT_FLINK_REST_URL = "http://localhost:8081"
+
+
+class FlinkHealthError(RuntimeError):
+    """Raised when the Flink REST API is unreachable or returns invalid data."""
+
+
+@dataclass(frozen=True)
+class FlinkClusterOverview:
+    """Typed snapshot of Apache Flink /overview REST response."""
+
+    flink_version: str
+    taskmanagers: int
+    slots_total: int
+    slots_available: int
+    jobs_running: int
+    jobs_finished: int
+    jobs_failed: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def resolve_flink_rest_url(rest_url: str | None = None) -> str:
+    """Resolve and normalize the base Flink REST URL."""
+    raw = (
+        rest_url
+        if rest_url is not None
+        else os.environ.get("FLINK_REST_URL", DEFAULT_FLINK_REST_URL)
+    )
+    cleaned = raw.strip().rstrip("/")
+    if not cleaned:
+        raise ValueError("Flink REST URL must not be empty")
+    return cleaned
+
+
+def _require_int_field(payload: dict[str, Any], key: str) -> int:
+    value = payload.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise FlinkHealthError(f"Flink /overview missing integer field {key!r}")
+    return value
+
+
+def check_flink_rest_health(
+    rest_url: str | None = None,
+    *,
+    timeout_s: float = 5.0,
+    opener: Callable[..., Any] = urlopen,
+) -> FlinkClusterOverview:
+    """Query Flink JobManager /overview endpoint and return cluster status."""
+    base_url = resolve_flink_rest_url(rest_url)
+    endpoint = f"{base_url}/overview"
+    request = Request(endpoint, headers={"Accept": "application/json"})
+
+    try:
+        with opener(request, timeout=timeout_s) as response:
+            status = getattr(response, "status", 200)
+            if status != 200:
+                raise FlinkHealthError(f"Flink /overview returned unexpected status {status}")
+            raw_body = response.read().decode("utf-8")
+    except (HTTPError, URLError, OSError, TimeoutError) as exc:
+        raise FlinkHealthError(f"Failed to reach Flink REST API at {endpoint}: {exc}") from exc
+
+    try:
+        payload = json.loads(raw_body)
+    except json.JSONDecodeError as exc:
+        raise FlinkHealthError(f"Flink /overview returned invalid JSON: {exc.msg}") from exc
+
+    if not isinstance(payload, dict):
+        raise FlinkHealthError("Flink /overview response must be a JSON object")
+
+    flink_version = payload.get("flink-version")
+    if not isinstance(flink_version, str) or not flink_version.strip():
+        raise FlinkHealthError("Flink /overview missing string field 'flink-version'")
+
+    return FlinkClusterOverview(
+        flink_version=flink_version,
+        taskmanagers=_require_int_field(payload, "taskmanagers"),
+        slots_total=_require_int_field(payload, "slots-total"),
+        slots_available=_require_int_field(payload, "slots-available"),
+        jobs_running=_require_int_field(payload, "jobs-running"),
+        jobs_finished=_require_int_field(payload, "jobs-finished"),
+        jobs_failed=_require_int_field(payload, "jobs-failed"),
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Check Apache Flink REST API health")
+    parser.add_argument("--rest-url", default=None, help="Base Flink REST URL")
+    parser.add_argument("--timeout", type=float, default=5.0, help="HTTP timeout in seconds")
+    parser.add_argument(
+        "--require-taskmanager",
+        action="store_true",
+        help="Fail if zero TaskManagers are registered",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        overview = check_flink_rest_health(args.rest_url, timeout_s=args.timeout)
+        if args.require_taskmanager and overview.taskmanagers < 1:
+            raise FlinkHealthError("No Flink TaskManagers registered yet")
+    except (FlinkHealthError, ValueError) as exc:
+        print(json.dumps({"status": "unhealthy", "error": str(exc)}), file=sys.stderr)
+        return 1
+
+    print(json.dumps({"status": "healthy", **overview.to_dict()}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

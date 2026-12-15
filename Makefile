@@ -1,4 +1,4 @@
-.PHONY: up down clean ps logs topics-init topics-list health test lint format check
+.PHONY: up down clean ps logs topics-init topics-list health flink-health flink-sql flink-submit replay test lint format check
 
 PYTHON ?= python
 
@@ -25,6 +25,18 @@ topics-list:
 
 health:
 	docker compose exec -T kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
+
+flink-health:
+	$(PYTHON) -m streaming_platform.flink.health
+
+flink-sql:
+	docker compose exec flink-jobmanager /opt/flink/bin/sql-client.sh -i /opt/flink/sql/00_bootstrap.sql
+
+flink-submit:
+	docker compose exec -T flink-jobmanager /bin/sh /opt/flink/submit-sql.sh
+
+replay:
+	$(PYTHON) -m streaming_platform.replay --input tests/fixtures/valid_events.json
 
 test:
 	$(PYTHON) -m pytest -q

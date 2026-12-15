@@ -60,6 +60,51 @@ services:
     networks:
       - streaming-network
 
+  flink-jobmanager:
+    # Pinned Apache Flink 1.20.1 (Scala 2.12 / Java 17) with Kafka SQL connector 3.3.0-1.20.
+    build:
+      context: ./infra/flink
+    image: ${FLINK_IMAGE:-streaming-platform-flink:1.20.1-scala_2.12-java17}
+    container_name: streaming-flink-jobmanager
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    command: jobmanager
+    volumes:
+      - ./infra/flink/sql:/opt/flink/sql:ro
+      - ./infra/flink/submit-sql.sh:/opt/flink/submit-sql.sh:ro
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        rest.address: 0.0.0.0
+        rest.bind-address: 0.0.0.0
+        rest.port: 8081
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - streaming-network
+
+  flink-taskmanager:
+    build:
+      context: ./infra/flink
+    image: ${FLINK_IMAGE:-streaming-platform-flink:1.20.1-scala_2.12-java17}
+    container_name: streaming-flink-taskmanager
+    depends_on:
+      - flink-jobmanager
+    command: taskmanager
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+    networks:
+      - streaming-network
+
 volumes:
   kafka_data:
 
