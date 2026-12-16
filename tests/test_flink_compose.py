@@ -103,6 +103,8 @@ def test_submit_sql_script_uses_lf_and_invokes_sql_client():
     assert b"\r\n" not in raw
     script = raw.decode("utf-8")
     assert "/overview" in script
+    assert "/jobs/overview" in script
+    assert "FLINK_REPLACE_RUNNING" in script
     assert "/opt/flink/bin/sql-client.sh -f" in script
     assert "03_source_to_sink.sql" in script
 
