@@ -2,7 +2,8 @@
 CREATE TABLE IF NOT EXISTS print_window_metrics_sink (
     `window_start` TIMESTAMP(3),
     `window_end` TIMESTAMP(3),
-    `event_count` BIGINT
+    `event_count` BIGINT,
+    `purchase_count` BIGINT
 ) WITH (
     'connector' = 'print',
     'print-identifier' = 'window-metrics'
@@ -12,7 +13,8 @@ INSERT INTO print_window_metrics_sink
 SELECT
     window_start,
     window_end,
-    COUNT(*) AS event_count
+    COUNT(*) AS event_count,
+    COUNT(*) FILTER (WHERE `event_type` = 'purchase') AS purchase_count
 FROM TABLE(
     TUMBLE(TABLE kafka_events_raw, DESCRIPTOR(event_time), INTERVAL '1' MINUTE)
 )
