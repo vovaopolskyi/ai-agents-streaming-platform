@@ -39,6 +39,7 @@ monitoring, and AI diagnostics are future components.
 |   |-- KAFKA_LISTENERS.md        # Local Kafka KRaft listener and port mapping guide
 |   |-- KAFKA_TROUBLESHOOTING.md  # Common Kafka startup and Docker Compose fixes
 |   |-- NETWORK_TOPOLOGY.md       # Host and Docker bridge network diagram
+|   |-- OUT_OF_ORDER_SEMANTICS.md # Event-time, watermarks, and late-event handling
 |   `-- TOPIC_NAMING.md           # Topic naming, partitions, and retention rules
 |-- docker-compose.yml            # Local Kafka KRaft and Apache Flink 1.20.1 stack
 |-- infra/
