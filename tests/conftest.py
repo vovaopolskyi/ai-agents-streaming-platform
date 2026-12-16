@@ -93,31 +93,23 @@ def isolated_compose_stack(
         flink_rest_port=flink_rest_port,
     )
 
+    long_lived_services = tuple(s for s in services if s != "kafka-init") or (
+        "kafka",
+        "flink-jobmanager",
+        "flink-taskmanager",
+    )
     up_args = ["up", "-d", "--wait"]
     if build:
         up_args.append("--build")
-    up_args.extend(services)
+    up_args.extend(long_lived_services)
 
     try:
         up = stack.run_compose(*up_args, timeout=up_timeout_s)
         assert up.returncode == 0, up.stderr
 
         if not services or "kafka-init" in services:
-            cid_res = stack.run_compose("ps", "-a", "-q", "kafka-init", timeout=30.0)
-            assert cid_res.returncode == 0, cid_res.stderr
-            container_id = cid_res.stdout.strip()
-            assert container_id, "kafka-init container ID was not found"
-
-            wait_init = subprocess.run(
-                [docker_exe, "wait", container_id],
-                check=False,
-                capture_output=True,
-                text=True,
-                env=env,
-                timeout=60.0,
-            )
-            assert wait_init.returncode == 0, wait_init.stderr
-            assert wait_init.stdout.strip() == "0"
+            init_res = stack.run_compose("run", "--rm", "kafka-init", timeout=60.0)
+            assert init_res.returncode == 0, init_res.stderr + init_res.stdout
 
         yield stack
     finally:
