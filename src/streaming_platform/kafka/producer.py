@@ -283,7 +283,7 @@ class KafkaEventProducer:
             )
         return count
 
-    def flush(self, timeout: float = 10.0) -> int:
+    def flush(self, timeout: float = 30.0) -> int:
         """Wait for outstanding messages in the producer queue to be delivered."""
         return self._transport.flush(timeout)
 

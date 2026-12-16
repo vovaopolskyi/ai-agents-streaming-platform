@@ -1,11 +1,8 @@
 import os
-import subprocess
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
-from streaming_platform.dev import find_docker_executable
 from streaming_platform.generator import generate
 from streaming_platform.kafka.consumer import (
     ConsumedMessage,
@@ -17,9 +14,7 @@ from streaming_platform.kafka.producer import (
     KafkaEventProducer,
     KafkaProducerConfig,
 )
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
+from tests.conftest import isolated_compose_stack
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_DOCKER_TESTS") != "1",
@@ -29,37 +24,8 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture(scope="module")
 def kafka_bootstrap():
-    docker_exe = find_docker_executable()
-    compose = [docker_exe, "compose", "-f", str(COMPOSE_FILE)]
-    up = subprocess.run(
-        [*compose, "up", "-d", "--wait"],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    assert up.returncode == 0, up.stderr
-
-    wait_init = subprocess.run(
-        [docker_exe, "wait", "streaming-kafka-init"],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert wait_init.returncode == 0, wait_init.stderr
-    assert wait_init.stdout.strip() == "0"
-
-    try:
-        yield "localhost:9092"
-    finally:
-        subprocess.run(
-            [*compose, "down", "--volumes", "--remove-orphans"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+    with isolated_compose_stack("kafka", "kafka-init") as stack:
+        yield stack.bootstrap_servers
 
 
 def test_live_kafka_producer_delivers_mixed_events(kafka_bootstrap):
