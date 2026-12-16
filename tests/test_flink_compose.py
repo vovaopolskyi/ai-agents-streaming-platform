@@ -135,3 +135,4 @@ def test_tumbling_windows_sql_uses_tumble_tvf():
     assert "TUMBLE(TABLE kafka_events_raw, DESCRIPTOR(event_time), INTERVAL '1' MINUTE)" in sql
     assert "GROUP BY window_start, window_end" in sql
     assert "AS purchase_count" in sql
+    assert "AS total_revenue" in sql
