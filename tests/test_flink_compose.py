@@ -160,3 +160,14 @@ def test_invalid_events_dlq_sql_routes_to_events_dlq():
     assert "'properties.bootstrap.servers' = 'kafka:29092'" in sql
     assert "AS rejection_reason" in sql
     assert "missing_or_invalid_event_time" in sql
+
+
+def test_daily_summary_sql_aggregates_1_day_tumbling_window():
+    sql = (REPO_ROOT / "infra" / "flink" / "sql" / "06_daily_summary.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "TUMBLE(TABLE kafka_events_raw, DESCRIPTOR(event_time), INTERVAL '1' DAY)" in sql
+    assert "COUNT(DISTINCT `user_id`) AS unique_users" in sql
+    assert "AS purchase_count" in sql
+    assert "AS total_revenue" in sql
