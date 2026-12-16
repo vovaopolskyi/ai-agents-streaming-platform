@@ -90,11 +90,13 @@ def test_kafka_source_sql_maps_all_event_contract_fields():
     assert "'json.ignore-parse-errors' = 'false'" in sql
     assert "`event_time` AS TRY_CAST(" in sql
     assert "AS TIMESTAMP_LTZ(3)" in sql
+    assert "WATERMARK FOR `event_time` AS `event_time` - INTERVAL '5' SECOND" in sql
 
     bootstrap = (REPO_ROOT / "infra" / "flink" / "sql" / "00_bootstrap.sql").read_text(
         encoding="utf-8"
     )
     assert "'table.local-time-zone' = 'UTC'" in bootstrap
+    assert "'table.exec.source.idle-timeout' = '10 s'" in bootstrap
 
 
 def test_print_sink_sql_uses_print_connector():

@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS kafka_events_raw (
             '(Z|\+00:00)$',
             ''
         ) AS TIMESTAMP_LTZ(3)
-    )
+    ),
+    WATERMARK FOR `event_time` AS `event_time` - INTERVAL '5' SECOND
 ) WITH (
     'connector' = 'kafka',
     'topic' = 'events.raw',
