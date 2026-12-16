@@ -1,6 +1,6 @@
-# Kafka Local Startup Troubleshooting
+# Kafka and Flink Local Startup Troubleshooting
 
-Common issues when starting or resetting the local single-node KRaft Kafka environment in `docker-compose.yml`.
+Common issues when starting or resetting the local Docker Compose stack in `docker-compose.yml`.
 
 ## 1. Windows: Virtual Machine Platform or WSL 2 not enabled
 
@@ -13,27 +13,27 @@ Common issues when starting or resetting the local single-node KRaft Kafka envir
 
 ## 2. Docker daemon is not running or CLI not on PATH
 
-**Symptom:** `Cannot connect to the Docker daemon` or `docker` not recognized after fresh installation.
+**Symptom:** `Cannot connect to the Docker daemon` or `docker` not recognized after fresh installation, or `docker-credential-desktop` not found during `docker build`.
 
 **Fix:**
 - Launch Docker Desktop and wait until it reports **Engine running**.
-- Restart your terminal if `PATH` was updated during installation, or run via `python -m streaming_platform.dev up`, which searches standard Windows Docker Desktop install directories automatically.
+- Run commands via `.\.venv\Scripts\python.exe -m streaming_platform.dev <cmd>`, which locates `docker.exe` and prepends its directory to `PATH` automatically.
 
-## 3. Port `9092` already in use
+## 3. Ports `9092` (Kafka) or `8081` (Flink REST) already in use
 
-**Symptom:** `Bind for 0.0.0.0:9092 failed: port is already allocated`.
-
-**Fix:**
-- Check if an older Kafka container or local broker is running (`docker ps`, `netstat -ano | findstr 9092` on Windows, or `ss -tulpn | grep 9092` on Linux).
-- Stop conflicting containers with `python -m streaming_platform.dev down`.
-
-## 4. `streaming-kafka-init` fails or exits non-zero
-
-**Symptom:** `kafka-init` fails with `/bin/sh: ... not found` or script syntax errors on Windows.
+**Symptom:** `Bind for 127.0.0.1:9092 failed` or `Bind for 127.0.0.1:8081 failed: port is already allocated`.
 
 **Fix:**
-- Verify `infra/kafka/init-topics.sh` uses LF (`\n`) line endings rather than CRLF (`\r\n`). `.gitattributes` enforces `eol=lf` for `*.sh`.
-- Check logs with `docker compose logs kafka-init`.
+- Check active listeners (`netstat -ano | findstr "9092 8081"` on Windows, or `ss -tulpn | grep -E "9092|8081"` on Linux).
+- Stop existing stack containers with `python -m streaming_platform.dev down`, or override `KAFKA_PORT` / `FLINK_REST_PORT` in your environment.
+
+## 4. `kafka-init` fails or `topics-init` returns an error
+
+**Symptom:** `kafka-init` fails with `/bin/sh: ... not found` on Windows, or topics are missing.
+
+**Fix:**
+- Verify `infra/kafka/init-topics.sh` uses LF (`\n`) line endings rather than CRLF (`\r\n`). `.gitattributes` enforces `eol=lf` for `*.sh` and `*.sql`.
+- Re-run topic initialization via the `kafka-init` service: `python -m streaming_platform.dev topics-init` (or `docker compose logs kafka-init`).
 
 ## 5. Stale `CLUSTER_ID` or corrupted `kafka_data` volume
 
@@ -46,10 +46,17 @@ Common issues when starting or resetting the local single-node KRaft Kafka envir
   .\.venv\Scripts\python.exe -m streaming_platform.dev up
   ```
 
-## 6. Clients fail to connect after initial bootstrap
+## 6. Clients fail to connect after initial bootstrap or hit IPv6 timeouts
 
-**Symptom:** Connection succeeds briefly, then fails trying to connect to `kafka:29092` from the host or `localhost:9092` from a container.
+**Symptom:** Connection succeeds briefly, then fails trying to connect to `kafka:29092` from the host or `localhost:9092` from a container, or times out resolving `localhost` to IPv6 `::1`.
 
 **Fix:**
-- Host processes must use `localhost:9092` (`PLAINTEXT` listener).
+- Host processes should connect to `127.0.0.1:9092` (`PLAINTEXT` listener bound to IPv4 `127.0.0.1`).
 - Containers on `streaming-network` must use `kafka:29092` (`INTERNAL` listener). See [KAFKA_LISTENERS.md](KAFKA_LISTENERS.md).
+
+## 7. Flink memory pressure on laptops
+
+**Symptom:** `flink-jobmanager` or `flink-taskmanager` is OOM-killed (`Exit 137`).
+
+**Fix:**
+- `docker-compose.yml` caps `jobmanager.memory.process.size: 1024m` and `taskmanager.memory.process.size: 1024m`. Ensure Docker Desktop / WSL 2 has at least 4 GB of RAM allocated.

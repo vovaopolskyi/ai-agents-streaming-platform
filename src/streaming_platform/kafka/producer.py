@@ -2,7 +2,6 @@
 
 import logging
 import os
-import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -14,6 +13,10 @@ from streaming_platform.kafka import require_non_empty
 from streaming_platform.kafka.serialization import serialize_event, serialize_key
 
 VALID_ACKS = ("0", "1", "all", "-1")
+
+
+class KafkaDeliveryError(RuntimeError):
+    """Raised when producer flush leaves undelivered or failed messages."""
 
 
 @dataclass(frozen=True)
@@ -258,19 +261,29 @@ class KafkaEventProducer:
                     extra={"fields": {"attempt": attempt + 1, "backoff_s": backoff}},
                 )
                 self._transport.poll(backoff)
-                if backoff > 0:
-                    time.sleep(backoff)
 
-    def send_batch(self, events: Iterable[StreamEvent | Mapping[str, Any]]) -> int:
-        """Send an iterable of events and flush the producer queue."""
+    def send_batch(
+        self,
+        events: Iterable[StreamEvent | Mapping[str, Any]],
+        *,
+        raise_on_failure: bool = True,
+    ) -> int:
+        """Send an iterable of events, flush, and raise KafkaDeliveryError on failure."""
+        failed_before = self.stats.failed
         count = 0
         for event in events:
             self.send_event(event)
             count += 1
-        self.flush()
+        remaining = self.flush()
+        batch_failures = self.stats.failed - failed_before
+        if raise_on_failure and (remaining > 0 or batch_failures > 0):
+            raise KafkaDeliveryError(
+                f"Kafka batch delivery incomplete: failed={batch_failures}, "
+                f"unflushed={remaining}, last_error={self.stats.last_error}"
+            )
         return count
 
-    def flush(self, timeout: float = 10.0) -> int:
+    def flush(self, timeout: float = 30.0) -> int:
         """Wait for outstanding messages in the producer queue to be delivered."""
         return self._transport.flush(timeout)
 

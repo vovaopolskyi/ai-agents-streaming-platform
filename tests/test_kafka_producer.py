@@ -10,6 +10,7 @@ from streaming_platform.kafka.producer import (
     ConfluentProducerAdapter,
     DeliveryReport,
     EventProducer,
+    KafkaDeliveryError,
     KafkaEventProducer,
     KafkaProducerConfig,
     ProducerRetryPolicy,
@@ -122,12 +123,29 @@ def test_delivery_callbacks_track_acknowledgements_and_failures():
         transport=failing_transport,
         on_delivery=fail_reports.append,
     )
-    failing_producer.send_batch([make_purchase_event(Random(3))])
+    failing_producer.send_batch([make_purchase_event(Random(3))], raise_on_failure=False)
 
     assert failing_producer.stats.acknowledged == 0
     assert failing_producer.stats.failed == 1
     assert failing_producer.stats.last_error == "Broker timeout"
     assert fail_reports[0].ok is False
+
+    with pytest.raises(KafkaDeliveryError, match="failed=1"):
+        failing_producer.send_batch([make_purchase_event(Random(4))])
+
+
+def test_send_batch_raises_when_flush_leaves_unflushed_messages():
+    class UnflushedTransport(RecordingTransport):
+        def flush(self, timeout=10.0):
+            super().flush(timeout)
+            return 2
+
+    producer = KafkaEventProducer(
+        KafkaProducerConfig(topic="events.raw"),
+        transport=UnflushedTransport(),
+    )
+    with pytest.raises(KafkaDeliveryError, match="unflushed=2"):
+        producer.send_batch([make_purchase_event(Random(6))])
 
 
 def test_retry_policy_config_mapping_and_validation():

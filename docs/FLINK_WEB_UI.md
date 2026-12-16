@@ -1,6 +1,6 @@
 # Apache Flink Web UI Guide
 
-When the local Docker Compose stack is running, the Flink JobManager Web UI and REST API are exposed at `http://localhost:8081` (configured via `FLINK_REST_URL`).
+When the local Docker Compose stack is running, the Flink JobManager Web UI and REST API are exposed locally at `http://127.0.0.1:8081` (configured via `FLINK_REST_URL`).
 
 ## Starting and checking the cluster
 
@@ -11,7 +11,9 @@ When the local Docker Compose stack is running, the Flink JobManager Web UI and 
 .\.venv\Scripts\python.exe -m streaming_platform.dev flink-submit
 ```
 
-Then open **http://localhost:8081** in your browser.
+`flink-submit` is idempotent: if `streaming-platform-initial-job` is already `RUNNING`, repeated runs skip duplicate submission unless `FLINK_REPLACE_RUNNING=1` is set inside the container.
+
+Then open **http://127.0.0.1:8081** in your browser.
 
 ## Key sections in the Flink Web UI
 
@@ -22,7 +24,7 @@ Then open **http://localhost:8081** in your browser.
    - Click `streaming-platform-initial-job` to inspect the **Job Graph** (`Source: kafka_events_raw` → `Sink: print_events_sink`), **Records Received / Sent**, and per-operator **BackPressure** / **Busy** / **Idle** percentages.
    - Check the **Exceptions** tab if a job restarts or fails due to malformed JSON (`json.ignore-parse-errors = false`) or Kafka connectivity issues.
 3. **Task Managers → Stdout:**
-   - Select the active TaskManager and open its **Stdout** tab (or run `docker logs streaming-flink-taskmanager`) to view rows emitted by `print_events_sink`:
+   - Select the active TaskManager and open its **Stdout** tab (or run `docker compose logs flink-taskmanager`) to view rows emitted by `print_events_sink`:
      ```text
      events-raw> +I[11111111-1111-4111-8111-111111111111, purchase, 42, 199, null, null, null, 2026-12-01T10:15:30+00:00, 1.0]
      ```

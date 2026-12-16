@@ -47,9 +47,7 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
     "clean": lambda: _docker_compose("down", "--volumes", "--remove-orphans"),
     "ps": lambda: _docker_compose("ps"),
     "logs": lambda: _docker_compose("logs", "--tail=100"),
-    "topics-init": lambda: _docker_compose(
-        "exec", "-T", "kafka", "/bin/sh", "/infra/kafka/init-topics.sh"
-    ),
+    "topics-init": lambda: _docker_compose("run", "--rm", "kafka-init"),
     "topics-list": lambda: _docker_compose(
         "exec",
         "-T",

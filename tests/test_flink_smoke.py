@@ -1,19 +1,17 @@
 import json
 import os
-import subprocess
 import time
 from pathlib import Path
 from urllib.request import urlopen
 
 import pytest
 
-from streaming_platform.dev import build_docker_env, find_docker_executable
 from streaming_platform.flink.health import FlinkHealthError, check_flink_rest_health
 from streaming_platform.kafka.producer import KafkaEventProducer, KafkaProducerConfig
 from streaming_platform.replay import replay_dataset
+from tests.conftest import IsolatedComposeStack, isolated_compose_stack
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
 VALID_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "valid_events.json"
 
 pytestmark = pytest.mark.skipif(
@@ -22,11 +20,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _wait_for_taskmanager(rest_url: str, *, timeout_s: float = 60.0) -> None:
-    deadline = time.monotonic() + timeout_s
+def _wait_for_taskmanager(rest_url: str, *, deadline: float) -> None:
     while time.monotonic() < deadline:
         try:
-            overview = check_flink_rest_health(rest_url)
+            overview = check_flink_rest_health(rest_url, timeout_s=5.0)
             if overview.taskmanagers >= 1 and overview.slots_total >= 2:
                 return
         except FlinkHealthError:
@@ -36,89 +33,52 @@ def _wait_for_taskmanager(rest_url: str, *, timeout_s: float = 60.0) -> None:
 
 
 def _wait_for_running_job_and_print_output(
-    docker_exe: str,
-    rest_url: str,
+    stack: IsolatedComposeStack,
     expected_event_id: str,
     *,
-    timeout_s: float = 60.0,
+    deadline: float,
 ) -> None:
-    deadline = time.monotonic() + timeout_s
-    saw_running_job = False
+    running: list[dict] = []
     while time.monotonic() < deadline:
-        with urlopen(f"{rest_url}/jobs/overview", timeout=5) as response:
+        with urlopen(f"{stack.flink_rest_url}/jobs/overview", timeout=5) as response:
             jobs_payload = json.loads(response.read().decode("utf-8"))
         running = [job for job in jobs_payload.get("jobs", []) if job.get("state") == "RUNNING"]
-        if running:
-            saw_running_job = True
 
-        logs = subprocess.run(
-            [docker_exe, "logs", "streaming-flink-taskmanager"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        if saw_running_job and expected_event_id in logs.stdout:
+        logs = stack.run_compose("logs", "--tail=100", "flink-taskmanager", timeout=15.0)
+        if len(running) == 1 and expected_event_id in logs.stdout:
             return
         time.sleep(1.5)
-    raise AssertionError("Flink job did not emit replayed event to TaskManager print sink")
+    raise AssertionError(
+        f"Expected 1 RUNNING Flink job emitting {expected_event_id}; saw {len(running)} running"
+    )
 
 
 def test_flink_initial_sql_job_startup_and_replay_smoke():
-    docker_exe = find_docker_executable()
-    docker_env = build_docker_env(docker_exe)
-    compose = [docker_exe, "compose", "-f", str(COMPOSE_FILE)]
-    rest_url = "http://localhost:8081"
-
-    try:
-        up = subprocess.run(
-            [*compose, "up", "-d", "--wait", "--build"],
-            check=False,
-            capture_output=True,
-            text=True,
-            env=docker_env,
-            timeout=300,
-        )
-        assert up.returncode == 0, up.stderr
-
-        wait_init = subprocess.run(
-            [docker_exe, "wait", "streaming-kafka-init"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert wait_init.returncode == 0, wait_init.stderr
-        assert wait_init.stdout.strip() == "0"
-
-        _wait_for_taskmanager(rest_url)
+    deadline = time.monotonic() + 180.0
+    with isolated_compose_stack(build=True, up_timeout_s=180.0) as stack:
+        _wait_for_taskmanager(stack.flink_rest_url, deadline=min(deadline, time.monotonic() + 60.0))
 
         with KafkaEventProducer(
-            KafkaProducerConfig(bootstrap_servers="localhost:9092", topic="events.raw")
+            KafkaProducerConfig(bootstrap_servers=stack.bootstrap_servers, topic="events.raw")
         ) as producer:
             sent = replay_dataset(producer, input_path=VALID_FIXTURE)
         assert sent == 3
         assert producer.stats.acknowledged == 3
 
-        submit = subprocess.run(
-            [*compose, "exec", "-T", "flink-jobmanager", "/bin/sh", "/opt/flink/submit-sql.sh"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=90,
+        first_submit = stack.run_compose(
+            "exec", "-T", "flink-jobmanager", "/bin/sh", "/opt/flink/submit-sql.sh", timeout=90.0
         )
-        assert submit.returncode == 0, submit.stderr + submit.stdout
+        assert first_submit.returncode == 0, first_submit.stderr + first_submit.stdout
 
         _wait_for_running_job_and_print_output(
-            docker_exe,
-            rest_url,
+            stack,
             "11111111-1111-4111-8111-111111111111",
+            deadline=min(deadline, time.monotonic() + 60.0),
         )
-    finally:
-        subprocess.run(
-            [*compose, "down", "--volumes", "--remove-orphans"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=60,
+
+        # Verify submitting a second time is idempotent and does not launch a duplicate job.
+        second_submit = stack.run_compose(
+            "exec", "-T", "flink-jobmanager", "/bin/sh", "/opt/flink/submit-sql.sh", timeout=30.0
         )
+        assert second_submit.returncode == 0, second_submit.stderr + second_submit.stdout
+        assert "already RUNNING; skipping duplicate submit" in second_submit.stdout
