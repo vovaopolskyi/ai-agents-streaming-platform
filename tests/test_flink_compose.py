@@ -149,3 +149,14 @@ def test_missing_event_time_is_handled_safely_without_crashing():
     assert "NULLIF(TRIM(`timestamp`), '')" in source_sql
     assert "`proc_time` AS PROCTIME()" in source_sql
     assert "WHERE `event_time` IS NOT NULL" in window_sql
+
+
+def test_invalid_events_dlq_sql_routes_to_events_dlq():
+    sql = (REPO_ROOT / "infra" / "flink" / "sql" / "05_invalid_events_dlq.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "'topic' = 'events.dlq'" in sql
+    assert "'properties.bootstrap.servers' = 'kafka:29092'" in sql
+    assert "AS rejection_reason" in sql
+    assert "missing_or_invalid_event_time" in sql
