@@ -80,6 +80,7 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
         "/bin/sh",
         "/opt/flink/submit-sql.sh",
     ),
+    "flink-validate": lambda: [sys.executable, "-m", "streaming_platform.flink.sql_validate"],
     "replay": lambda: [
         sys.executable,
         "-m",
