@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS kafka_events_raw (
     `duration_ms` INT,
     `timestamp` STRING,
     `schema_version` STRING,
+    `proc_time` AS PROCTIME(),
     `event_time` AS TRY_CAST(
         REGEXP_REPLACE(
             REGEXP_REPLACE(NULLIF(TRIM(`timestamp`), ''), 'T', ' '),

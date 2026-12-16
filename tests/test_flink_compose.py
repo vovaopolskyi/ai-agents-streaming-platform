@@ -136,3 +136,16 @@ def test_tumbling_windows_sql_uses_tumble_tvf():
     assert "GROUP BY window_start, window_end" in sql
     assert "AS purchase_count" in sql
     assert "AS total_revenue" in sql
+
+
+def test_missing_event_time_is_handled_safely_without_crashing():
+    source_sql = (REPO_ROOT / "infra" / "flink" / "sql" / "01_kafka_source.sql").read_text(
+        encoding="utf-8"
+    )
+    window_sql = (REPO_ROOT / "infra" / "flink" / "sql" / "04_tumbling_windows.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "NULLIF(TRIM(`timestamp`), '')" in source_sql
+    assert "`proc_time` AS PROCTIME()" in source_sql
+    assert "WHERE `event_time` IS NOT NULL" in window_sql
