@@ -18,7 +18,7 @@ logs:
 	docker compose logs --tail=100
 
 topics-init:
-	docker compose exec -T kafka /bin/sh /infra/kafka/init-topics.sh
+	docker compose run --rm kafka-init
 
 topics-list:
 	docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
