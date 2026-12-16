@@ -125,3 +125,12 @@ def test_source_to_sink_query_connects_kafka_source_to_print_sink():
 
     assert "INSERT INTO print_events_sink" in sql
     assert "FROM kafka_events_raw" in sql
+
+
+def test_tumbling_windows_sql_uses_tumble_tvf():
+    sql = (REPO_ROOT / "infra" / "flink" / "sql" / "04_tumbling_windows.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "TUMBLE(TABLE kafka_events_raw, DESCRIPTOR(event_time), INTERVAL '1' MINUTE)" in sql
+    assert "GROUP BY window_start, window_end" in sql
