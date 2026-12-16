@@ -23,6 +23,7 @@ def test_flink_dockerfile_pins_matching_flink_and_kafka_connector_versions():
     assert base_match.group(1) == "1.20"
     assert connector_match.group(1) == base_match.group(1)
     assert "flink-sql-connector-kafka" in dockerfile
+    assert "sha256sum -c -" in dockerfile
 
 
 def test_compose_defines_flink_jobmanager_and_taskmanager():
@@ -31,8 +32,11 @@ def test_compose_defines_flink_jobmanager_and_taskmanager():
     assert "flink-jobmanager:" in text
     assert "flink-taskmanager:" in text
     assert "1.20.1-scala_2.12-java17" in text
-    assert "8081:8081" in text
+    assert "127.0.0.1:${FLINK_REST_PORT:-8081}:8081" in text
     assert "jobmanager.rpc.address: flink-jobmanager" in text
+    assert "jobmanager.memory.process.size: 1024m" in text
+    assert "taskmanager.memory.process.size: 1024m" in text
+    assert text.count("context: ./infra/flink") == 1
 
 
 def test_compose_renders_flink_services_when_docker_available():

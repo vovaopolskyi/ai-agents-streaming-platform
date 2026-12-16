@@ -16,7 +16,9 @@ def test_compose_file_contains_pinned_kafka_listeners_healthcheck_and_retention(
     text = COMPOSE_FILE.read_text(encoding="utf-8")
 
     assert "apache/kafka:3.9.0" in text
-    assert "PLAINTEXT://localhost:9092,INTERNAL://kafka:29092" in text
+    assert "127.0.0.1:${KAFKA_PORT:-9092}:9092" in text
+    assert 'KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"' in text
+    assert "PLAINTEXT://localhost:${KAFKA_PORT:-9092},INTERNAL://kafka:29092" in text
     assert "kafka-broker-api-versions.sh --bootstrap-server localhost:9092" in text
     assert "KAFKA_LOG_RETENTION_HOURS" in text
     assert "KAFKA_TOPIC_RETENTION_MS" in text
