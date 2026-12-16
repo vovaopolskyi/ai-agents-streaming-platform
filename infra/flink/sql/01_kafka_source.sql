@@ -8,7 +8,14 @@ CREATE TABLE IF NOT EXISTS kafka_events_raw (
     `element` STRING,
     `duration_ms` INT,
     `timestamp` STRING,
-    `schema_version` STRING
+    `schema_version` STRING,
+    `event_time` AS TRY_CAST(
+        REGEXP_REPLACE(
+            REGEXP_REPLACE(NULLIF(TRIM(`timestamp`), ''), 'T', ' '),
+            '(Z|\+00:00)$',
+            ''
+        ) AS TIMESTAMP_LTZ(3)
+    )
 ) WITH (
     'connector' = 'kafka',
     'topic' = 'events.raw',
