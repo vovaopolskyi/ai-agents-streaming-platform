@@ -1,24 +1,26 @@
-import json
 import os
 import time
 from pathlib import Path
 from typing import Any
-from urllib.request import urlopen
 
 import pytest
 
-from streaming_platform.flink.health import FlinkHealthError, check_flink_rest_health
+from streaming_platform.flink.checkpoints import (
+    capture_job_counts,
+    compare_before_after_counts,
+    fetch_checkpoint_metrics,
+)
+from streaming_platform.flink.health import (
+    FlinkHealthError,
+    check_flink_rest_health,
+    fetch_flink_json,
+)
 from streaming_platform.kafka.producer import KafkaEventProducer, KafkaProducerConfig
 from streaming_platform.replay import replay_dataset
 from tests.conftest import IsolatedComposeStack, isolated_compose_stack
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VALID_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "valid_events.json"
-
-
-def _get_json(url: str, *, timeout_s: float = 5.0) -> dict[str, Any]:
-    with urlopen(url, timeout=timeout_s) as response:
-        return json.loads(response.read().decode("utf-8"))
 
 
 def _wait_for_taskmanagers(
@@ -38,11 +40,11 @@ def _wait_for_taskmanagers(
 def _wait_for_running_job_id(stack: IsolatedComposeStack, *, deadline: float) -> str:
     while time.monotonic() < deadline:
         try:
-            payload = _get_json(f"{stack.flink_rest_url}/jobs/overview")
+            payload = fetch_flink_json("/jobs/overview", stack.flink_rest_url, timeout_s=5.0)
             running = [job for job in payload.get("jobs", []) if job.get("state") == "RUNNING"]
             if len(running) == 1 and isinstance(running[0].get("jid"), str):
                 return running[0]["jid"]
-        except OSError:
+        except FlinkHealthError:
             pass
         time.sleep(1.0)
     raise AssertionError("Timed out waiting for a single RUNNING Flink job")
@@ -51,19 +53,17 @@ def _wait_for_running_job_id(stack: IsolatedComposeStack, *, deadline: float) ->
 def _wait_for_completed_checkpoints(
     rest_url: str, job_id: str, *, min_completed: int, deadline: float
 ) -> dict[str, Any]:
-    last_payload: dict[str, Any] = {}
+    last_error: str = ""
     while time.monotonic() < deadline:
         try:
-            payload = _get_json(f"{rest_url}/jobs/{job_id}/checkpoints")
-            last_payload = payload
-            completed = int(payload.get("counts", {}).get("completed", 0))
-            if completed >= min_completed:
-                return payload
-        except OSError:
-            pass
+            snapshot = fetch_checkpoint_metrics(job_id, rest_url, timeout_s=5.0)
+            if snapshot.completed >= min_completed:
+                return snapshot.to_dict()
+        except FlinkHealthError as exc:
+            last_error = str(exc)
         time.sleep(1.5)
     raise AssertionError(
-        f"Timed out waiting for >= {min_completed} completed checkpoints; last={last_payload}"
+        f"Timed out waiting for >= {min_completed} completed checkpoints; last_error={last_error}"
     )
 
 
@@ -125,7 +125,8 @@ def test_controlled_taskmanager_failure_recovers_running_job():
             min_completed=1,
             deadline=min(deadline, time.monotonic() + 45.0),
         )
-        assert int(pre_chk["counts"]["completed"]) >= 1
+        assert pre_chk["completed"] >= 1
+        before_counts = capture_job_counts(job_id, stack.flink_rest_url, timeout_s=5.0)
 
         # Simulate an abrupt TaskManager crash and replace it with a fresh container.
         kill_res = stack.run_compose("kill", "flink-taskmanager", timeout=30.0)
@@ -139,13 +140,14 @@ def test_controlled_taskmanager_failure_recovers_running_job():
         # Wait until JobManager detects failover and restarts the job on the new TaskManager.
         while time.monotonic() < deadline:
             try:
-                job_details = _get_json(f"{stack.flink_rest_url}/jobs/{job_id}")
-                chk_after = _get_json(f"{stack.flink_rest_url}/jobs/{job_id}/checkpoints")
-                restored = int(chk_after.get("counts", {}).get("restored", 0))
-                if job_details.get("state") == "RUNNING" and restored >= 1:
+                after_counts = capture_job_counts(job_id, stack.flink_rest_url, timeout_s=5.0)
+                if after_counts.state == "RUNNING" and after_counts.checkpoints_restored >= 1:
                     break
-            except OSError:
+            except FlinkHealthError:
                 pass
             time.sleep(2.0)
         else:
             raise AssertionError("Flink job did not recover to RUNNING with restored checkpoint")
+
+        comparison = compare_before_after_counts(before_counts, after_counts)
+        assert comparison.delta_checkpoints_restored >= 1

@@ -53,22 +53,26 @@ def _require_int_field(payload: dict[str, Any], key: str) -> int:
     return value
 
 
-def check_flink_rest_health(
+def fetch_flink_json(
+    path: str,
     rest_url: str | None = None,
     *,
     timeout_s: float = 5.0,
     opener: Callable[..., Any] = urlopen,
-) -> FlinkClusterOverview:
-    """Query Flink JobManager /overview endpoint and return cluster status."""
+) -> dict[str, Any]:
+    """Perform an HTTP GET request against a Flink REST API JSON endpoint."""
     base_url = resolve_flink_rest_url(rest_url)
-    endpoint = f"{base_url}/overview"
+    normalized_path = path if path.startswith("/") else f"/{path}"
+    endpoint = f"{base_url}{normalized_path}"
     request = Request(endpoint, headers={"Accept": "application/json"})
 
     try:
         with opener(request, timeout=timeout_s) as response:
             status = getattr(response, "status", 200)
             if status != 200:
-                raise FlinkHealthError(f"Flink /overview returned unexpected status {status}")
+                raise FlinkHealthError(
+                    f"Flink {normalized_path} returned unexpected status {status}"
+                )
             raw_body = response.read().decode("utf-8")
     except (HTTPError, URLError, OSError, TimeoutError) as exc:
         raise FlinkHealthError(f"Failed to reach Flink REST API at {endpoint}: {exc}") from exc
@@ -76,10 +80,21 @@ def check_flink_rest_health(
     try:
         payload = json.loads(raw_body)
     except json.JSONDecodeError as exc:
-        raise FlinkHealthError(f"Flink /overview returned invalid JSON: {exc.msg}") from exc
+        raise FlinkHealthError(f"Flink {normalized_path} returned invalid JSON: {exc.msg}") from exc
 
     if not isinstance(payload, dict):
-        raise FlinkHealthError("Flink /overview response must be a JSON object")
+        raise FlinkHealthError(f"Flink {normalized_path} response must be a JSON object")
+    return payload
+
+
+def check_flink_rest_health(
+    rest_url: str | None = None,
+    *,
+    timeout_s: float = 5.0,
+    opener: Callable[..., Any] = urlopen,
+) -> FlinkClusterOverview:
+    """Query Flink JobManager /overview endpoint and return cluster status."""
+    payload = fetch_flink_json("/overview", rest_url, timeout_s=timeout_s, opener=opener)
 
     flink_version = payload.get("flink-version")
     if not isinstance(flink_version, str) or not flink_version.strip():
