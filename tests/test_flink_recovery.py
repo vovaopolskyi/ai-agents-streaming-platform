@@ -116,13 +116,17 @@ def test_controlled_taskmanager_failure_recovers_running_job():
         job_id = _wait_for_running_job_id(stack, deadline=min(deadline, time.monotonic() + 45.0))
         _wait_for_taskmanager_logs_containing(
             stack,
-            "11111111-1111-4111-8111-111111111111",
+            "33333333-3333-4333-8333-333333333333",
             deadline=min(deadline, time.monotonic() + 45.0),
         )
+        seen_checkpoints = fetch_checkpoint_metrics(
+            job_id, stack.flink_rest_url, timeout_s=5.0
+        ).completed
+        # Wait for at least one checkpoint completed AFTER the initial 3 events were read.
         pre_chk = _wait_for_completed_checkpoints(
             stack.flink_rest_url,
             job_id,
-            min_completed=1,
+            min_completed=max(1, seen_checkpoints + 1),
             deadline=min(deadline, time.monotonic() + 45.0),
         )
         assert pre_chk["completed"] >= 1
@@ -149,5 +153,39 @@ def test_controlled_taskmanager_failure_recovers_running_job():
         else:
             raise AssertionError("Flink job did not recover to RUNNING with restored checkpoint")
 
-        comparison = compare_before_after_counts(before_counts, after_counts)
+        # Replay a post-failure batch into Kafka and confirm new events process without rewinding.
+        post_failure_events = [
+            {
+                "event_id": "44444444-4444-4444-8444-444444444444",
+                "event_type": "purchase",
+                "user_id": 404,
+                "amount": 250,
+                "timestamp": "2026-12-01T12:00:00+00:00",
+                "schema_version": "1.0",
+            },
+            {
+                "event_id": "55555555-5555-4555-8555-555555555555",
+                "event_type": "click",
+                "user_id": 405,
+                "page": "/checkout",
+                "element": "buy_button",
+                "timestamp": "2026-12-01T12:00:01+00:00",
+                "schema_version": "1.0",
+            },
+        ]
+        with KafkaEventProducer(
+            KafkaProducerConfig(bootstrap_servers=stack.bootstrap_servers, topic="events.raw")
+        ) as producer:
+            assert producer.send_batch(post_failure_events) == 2
+
+        tm_logs_after = _wait_for_taskmanager_logs_containing(
+            stack,
+            "55555555-5555-4555-8555-555555555555",
+            deadline=min(deadline, time.monotonic() + 45.0),
+        )
+        assert "44444444-4444-4444-8444-444444444444" in tm_logs_after
+        assert "11111111-1111-4111-8111-111111111111" not in tm_logs_after
+
+        final_counts = capture_job_counts(job_id, stack.flink_rest_url, timeout_s=5.0)
+        comparison = compare_before_after_counts(before_counts, final_counts)
         assert comparison.delta_checkpoints_restored >= 1
