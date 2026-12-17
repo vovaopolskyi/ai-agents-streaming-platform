@@ -4,8 +4,11 @@ from typing import Any
 import pytest
 
 from streaming_platform.flink.checkpoints import (
+    CheckpointAlertThresholds,
+    CheckpointMetricsSnapshot,
     capture_job_counts,
     compare_before_after_counts,
+    evaluate_checkpoint_alert,
     fetch_checkpoint_metrics,
     record_checkpoint_timing_metrics,
 )
@@ -192,3 +195,45 @@ def test_record_checkpoint_timing_metrics_parses_summary_and_appends_ndjson(tmp_
     lines = out_file.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 1
     assert json.loads(lines[0])["job_id"] == "job-1"
+
+
+def test_evaluate_checkpoint_alert_conditions():
+    healthy = CheckpointMetricsSnapshot(
+        job_id="job-1",
+        total=5,
+        completed=5,
+        failed=0,
+        in_progress=0,
+        restored=0,
+        last_completed_id=5,
+        last_completed_duration_ms=150,
+        last_completed_size_bytes=2048,
+        last_completed_timestamp_ms=1_000_000,
+        latest_external_path="file:/opt/flink/checkpoints/checkpoints/job-1/chk-5",
+        consecutive_failures=0,
+    )
+    ok_result = evaluate_checkpoint_alert(healthy, now_ms=1_010_000)
+    assert ok_result.triggered is False
+    assert ok_result.severity == "ok"
+
+    failing = CheckpointMetricsSnapshot(
+        job_id="job-1",
+        total=7,
+        completed=5,
+        failed=2,
+        in_progress=0,
+        restored=0,
+        last_completed_id=5,
+        last_completed_duration_ms=45_000,
+        last_completed_size_bytes=2048,
+        last_completed_timestamp_ms=900_000,
+        latest_external_path=None,
+        consecutive_failures=2,
+    )
+    crit_result = evaluate_checkpoint_alert(failing, now_ms=1_000_000)
+    assert crit_result.triggered is True
+    assert crit_result.severity == "critical"
+    assert len(crit_result.reasons) == 3
+
+    with pytest.raises(ValueError, match="max_consecutive_failures"):
+        CheckpointAlertThresholds(max_consecutive_failures=0)

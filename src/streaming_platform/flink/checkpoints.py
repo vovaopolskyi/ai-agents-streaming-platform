@@ -95,6 +95,43 @@ class BeforeAfterCounts:
         }
 
 
+@dataclass(frozen=True)
+class CheckpointAlertThresholds:
+    """Validated rule thresholds for checkpoint health alerts."""
+
+    max_consecutive_failures: int = 2
+    max_duration_ms: int = 30_000
+    max_stale_ms: int = 60_000
+
+    def __post_init__(self) -> None:
+        if self.max_consecutive_failures < 1:
+            raise ValueError("max_consecutive_failures must be >= 1")
+        if self.max_duration_ms < 1:
+            raise ValueError("max_duration_ms must be >= 1")
+        if self.max_stale_ms < 1:
+            raise ValueError("max_stale_ms must be >= 1")
+
+
+@dataclass(frozen=True)
+class CheckpointAlertEvaluation:
+    """Deterministic alert evaluation result for a job's checkpoint health."""
+
+    job_id: str
+    triggered: bool
+    severity: str
+    reasons: tuple[str, ...]
+    evidence: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "job_id": self.job_id,
+            "triggered": self.triggered,
+            "severity": self.severity,
+            "reasons": list(self.reasons),
+            "evidence": self.evidence,
+        }
+
+
 def _optional_float(value: Any) -> float | None:
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -296,6 +333,70 @@ def record_checkpoint_timing_metrics(
     return record
 
 
+def evaluate_checkpoint_alert(
+    snapshot: CheckpointMetricsSnapshot,
+    *,
+    thresholds: CheckpointAlertThresholds | None = None,
+    now_ms: int | None = None,
+) -> CheckpointAlertEvaluation:
+    """Evaluate deterministic alert conditions for Flink checkpoint failures or stalls."""
+    cfg = CheckpointAlertThresholds() if thresholds is None else thresholds
+    current_ms = int(datetime.now(UTC).timestamp() * 1000) if now_ms is None else now_ms
+
+    reasons: list[str] = []
+    severity = "ok"
+
+    def _escalate(level: str) -> None:
+        nonlocal severity
+        rank = {"ok": 0, "warning": 1, "critical": 2}
+        if rank[level] > rank[severity]:
+            severity = level
+
+    if snapshot.consecutive_failures >= cfg.max_consecutive_failures:
+        _escalate("critical")
+        reasons.append(
+            f"Consecutive checkpoint failures ({snapshot.consecutive_failures}) "
+            f"reached threshold ({cfg.max_consecutive_failures})"
+        )
+    elif snapshot.failed > 0:
+        _escalate("warning")
+        reasons.append(f"Recorded {snapshot.failed} failed checkpoint(s)")
+
+    if (
+        snapshot.last_completed_duration_ms is not None
+        and snapshot.last_completed_duration_ms > cfg.max_duration_ms
+    ):
+        _escalate("warning")
+        reasons.append(
+            f"Latest checkpoint duration ({snapshot.last_completed_duration_ms}ms) "
+            f"exceeded {cfg.max_duration_ms}ms"
+        )
+
+    age_ms: int | None = None
+    if snapshot.last_completed_timestamp_ms is not None:
+        age_ms = max(0, current_ms - snapshot.last_completed_timestamp_ms)
+        if age_ms > cfg.max_stale_ms:
+            _escalate("critical")
+            reasons.append(
+                f"No completed checkpoint for {age_ms}ms (threshold {cfg.max_stale_ms}ms)"
+            )
+
+    return CheckpointAlertEvaluation(
+        job_id=snapshot.job_id,
+        triggered=bool(reasons),
+        severity=severity,
+        reasons=tuple(reasons),
+        evidence={
+            "completed": snapshot.completed,
+            "failed": snapshot.failed,
+            "consecutive_failures": snapshot.consecutive_failures,
+            "last_completed_duration_ms": snapshot.last_completed_duration_ms,
+            "checkpoint_age_ms": age_ms,
+            "thresholds": asdict(cfg),
+        },
+    )
+
+
 def _resolve_active_job_id(
     rest_url: str | None,
     *,
@@ -336,6 +437,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional NDJSON file path to append recorded metrics",
     )
     parser.add_argument("--timeout", type=float, default=5.0, help="HTTP timeout in seconds")
+    parser.add_argument(
+        "--check-alert",
+        action="store_true",
+        help="Evaluate checkpoint alert thresholds and exit 1 if triggered",
+    )
+    parser.add_argument("--max-consecutive-failures", type=int, default=2)
+    parser.add_argument("--max-duration-ms", type=int, default=30_000)
+    parser.add_argument("--max-stale-ms", type=int, default=60_000)
     return parser
 
 
@@ -354,6 +463,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             output_path=args.output,
             timeout_s=args.timeout,
         )
+        if args.check_alert:
+            thresholds = CheckpointAlertThresholds(
+                max_consecutive_failures=args.max_consecutive_failures,
+                max_duration_ms=args.max_duration_ms,
+                max_stale_ms=args.max_stale_ms,
+            )
+            snapshot = fetch_checkpoint_metrics(target_job, args.rest_url, timeout_s=args.timeout)
+            alert = evaluate_checkpoint_alert(snapshot, thresholds=thresholds)
+            print(json.dumps({"status": "ok", "metrics": record, "alert": alert.to_dict()}))
+            return 1 if alert.triggered else 0
     except (FlinkHealthError, ValueError, OSError) as exc:
         print(json.dumps({"status": "error", "error": str(exc)}), file=sys.stderr)
         return 1
