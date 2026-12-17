@@ -180,7 +180,7 @@ Run the manual offset commit consumer example against the running Kafka broker:
 .\.venv\Scripts\python.exe -m streaming_platform.kafka.manual_offset_example --topic purchases --max-messages 5
 ```
 
-See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
+See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [source offset restoration](docs/SOURCE_OFFSET_RESTORATION.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
 
 ## Architecture decision
 
