@@ -201,3 +201,17 @@ def test_bootstrap_sql_enables_periodic_checkpoints():
         in bootstrap
     )
     assert "'execution.checkpointing.tolerable-failed-checkpoints' = '3'" in bootstrap
+
+
+def test_restart_strategy_is_configured_in_compose_and_bootstrap_sql():
+    compose = COMPOSE_FILE.read_text(encoding="utf-8")
+    bootstrap = (REPO_ROOT / "infra" / "flink" / "sql" / "00_bootstrap.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "restart-strategy.type: fixed-delay" in compose
+    assert "restart-strategy.fixed-delay.attempts: 6" in compose
+    assert "restart-strategy.fixed-delay.delay: 5 s" in compose
+    assert "'restart-strategy.type' = 'fixed-delay'" in bootstrap
+    assert "'restart-strategy.fixed-delay.attempts' = '6'" in bootstrap
+    assert "'restart-strategy.fixed-delay.delay' = '5 s'" in bootstrap

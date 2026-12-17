@@ -85,6 +85,9 @@ services:
         state.checkpoints.dir: file:///opt/flink/checkpoints/checkpoints
         state.savepoints.dir: file:///opt/flink/checkpoints/savepoints
         state.checkpoints.num-retained: 3
+        restart-strategy.type: fixed-delay
+        restart-strategy.fixed-delay.attempts: 6
+        restart-strategy.fixed-delay.delay: 5 s
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null 2>&1"]
       interval: 10s
