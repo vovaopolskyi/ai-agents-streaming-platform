@@ -180,7 +180,7 @@ Run the manual offset commit consumer example against the running Kafka broker:
 .\.venv\Scripts\python.exe -m streaming_platform.kafka.manual_offset_example --topic purchases --max-messages 5
 ```
 
-See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [source offset restoration](docs/SOURCE_OFFSET_RESTORATION.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
+See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [source offset restoration](docs/SOURCE_OFFSET_RESTORATION.md), [sink limitations](docs/SINK_LIMITATIONS.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
 
 ## Architecture decision
 
@@ -230,12 +230,14 @@ Those integration criteria have not been demonstrated by this local generator.
 ## Current limitations
 
 Events can be generated, validated at runtime with `parse_event()`, written to
-NDJSON files, published/consumed via Kafka (`streaming_platform.kafka`), and
+NDJSON files, published/consumed via Kafka (`streaming_platform.kafka`),
 processed by Flink SQL event-time tumbling windows (`04_tumbling_windows.sql`,
-`06_daily_summary.sql`, `07_per_user_aggregation.sql`), but Flink checkpoints,
-S3/MinIO object storage landing, metrics alerts, and AI diagnostic agents are
-not implemented yet. `.env.example` documents generator, Kafka, Flink, and
-future service settings.
+`06_daily_summary.sql`, `07_per_user_aggregation.sql`), and recovered across
+TaskManager failures using periodic Flink checkpoints (`streaming_platform.flink.recovery`,
+`streaming_platform.flink.checkpoints`). S3/MinIO object storage landing, full
+monitoring/alerting pipelines, and AI diagnostic agents are not implemented yet.
+`.env.example` documents generator, Kafka, Flink, and future service settings.
 
-Exactly-once processing is an unverified target for a future source/sink
-configuration. Use synthetic data only and keep real credentials outside Git.
+End-to-end exactly-once processing is **not** claimed because current `print` and
+DLQ sinks are non-transactional ([sink limitations](docs/SINK_LIMITATIONS.md)).
+Use synthetic data only and keep real credentials outside Git.
