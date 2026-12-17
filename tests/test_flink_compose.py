@@ -184,3 +184,20 @@ def test_compose_and_dockerfile_configure_shared_checkpoint_storage():
     assert compose.count("state.savepoints.dir: file:///opt/flink/checkpoints/savepoints") == 2
     assert compose.count("state.checkpoints.num-retained: 3") == 2
     assert "chown -R flink:flink /opt/flink/checkpoints" in dockerfile
+
+
+def test_bootstrap_sql_enables_periodic_checkpoints():
+    bootstrap = (REPO_ROOT / "infra" / "flink" / "sql" / "00_bootstrap.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "'execution.checkpointing.interval' = '10 s'" in bootstrap
+    assert "'execution.checkpointing.mode' = 'EXACTLY_ONCE'" in bootstrap
+    assert "'execution.checkpointing.timeout' = '60 s'" in bootstrap
+    assert "'execution.checkpointing.min-pause' = '2 s'" in bootstrap
+    assert "'execution.checkpointing.max-concurrent-checkpoints' = '1'" in bootstrap
+    assert (
+        "'execution.checkpointing.externalized-checkpoint-retention' = 'RETAIN_ON_CANCELLATION'"
+        in bootstrap
+    )
+    assert "'execution.checkpointing.tolerable-failed-checkpoints' = '3'" in bootstrap
