@@ -1,4 +1,4 @@
-.PHONY: up down clean ps logs topics-init topics-list health flink-health flink-sql flink-submit replay test lint format check
+.PHONY: up down clean ps logs topics-init topics-list health flink-health flink-sql flink-submit flink-validate replay test lint format check
 
 PYTHON ?= python
 
@@ -34,6 +34,9 @@ flink-sql:
 
 flink-submit:
 	docker compose exec -T flink-jobmanager /bin/sh /opt/flink/submit-sql.sh
+
+flink-validate:
+	$(PYTHON) -m streaming_platform.flink.sql_validate
 
 replay:
 	$(PYTHON) -m streaming_platform.replay --input tests/fixtures/valid_events.json
