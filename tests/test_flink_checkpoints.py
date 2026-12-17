@@ -7,6 +7,7 @@ from streaming_platform.flink.checkpoints import (
     capture_job_counts,
     compare_before_after_counts,
     fetch_checkpoint_metrics,
+    record_checkpoint_timing_metrics,
 )
 from streaming_platform.flink.health import FlinkHealthError
 
@@ -140,3 +141,54 @@ def test_compare_before_after_counts_rejects_mismatched_jobs():
 
     with pytest.raises(ValueError, match="Cannot compare different jobs"):
         compare_before_after_counts(before, after)
+
+
+def test_record_checkpoint_timing_metrics_parses_summary_and_appends_ndjson(tmp_path):
+    opener = _mock_opener(
+        {
+            "/jobs/job-1/checkpoints": {
+                "counts": {
+                    "total": 5,
+                    "completed": 3,
+                    "failed": 2,
+                    "in_progress": 0,
+                    "restored": 0,
+                },
+                "summary": {
+                    "end_to_end_duration": {"avg": 120.5, "max": 350, "p95": 310.0},
+                    "state_size": {"avg": 2048.0, "max": 4096},
+                },
+                "latest": {
+                    "completed": {
+                        "id": 3,
+                        "end_to_end_duration": 110,
+                        "state_size": 2048,
+                        "latest_ack_timestamp": 1734390040000,
+                    }
+                },
+                "history": [
+                    {"id": 5, "status": "FAILED"},
+                    {"id": 4, "status": "FAILED"},
+                    {"id": 3, "status": "COMPLETED"},
+                ],
+            }
+        }
+    )
+    out_file = tmp_path / "metrics" / "checkpoints.ndjson"
+
+    record = record_checkpoint_timing_metrics(
+        "job-1",
+        "http://localhost:8081",
+        output_path=out_file,
+        opener=opener,
+    )
+
+    assert record["avg_duration_ms"] == 120.5
+    assert record["max_duration_ms"] == 350
+    assert record["p95_duration_ms"] == 310.0
+    assert record["max_state_size_bytes"] == 4096
+    assert record["consecutive_failures"] == 2
+
+    lines = out_file.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["job_id"] == "job-1"

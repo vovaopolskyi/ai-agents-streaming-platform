@@ -1,12 +1,20 @@
-"""Apache Flink checkpoint inspection and before/after count capture."""
+"""Apache Flink checkpoint inspection, timing metrics, and before/after count capture."""
 
-from collections.abc import Callable
+import argparse
+import json
+import sys
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
 
-from streaming_platform.flink.health import FlinkHealthError, fetch_flink_json
+from streaming_platform.flink.health import (
+    FlinkHealthError,
+    fetch_flink_json,
+    resolve_flink_rest_url,
+)
 
 
 def _non_negative_int(value: Any, *, field_name: str) -> int:
@@ -36,6 +44,12 @@ class CheckpointMetricsSnapshot:
     last_completed_size_bytes: int | None
     last_completed_timestamp_ms: int | None
     latest_external_path: str | None
+    avg_duration_ms: float | None = None
+    max_duration_ms: int | None = None
+    p95_duration_ms: float | None = None
+    avg_state_size_bytes: float | None = None
+    max_state_size_bytes: int | None = None
+    consecutive_failures: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -81,6 +95,27 @@ class BeforeAfterCounts:
         }
 
 
+def _optional_float(value: Any) -> float | None:
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _count_consecutive_failures(history: Any) -> int:
+    if not isinstance(history, list):
+        return 0
+    consecutive = 0
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        status = item.get("status")
+        if status == "FAILED":
+            consecutive += 1
+        elif status == "COMPLETED":
+            break
+    return consecutive
+
+
 def parse_checkpoint_metrics(job_id: str, payload: dict[str, Any]) -> CheckpointMetricsSnapshot:
     """Parse Flink /jobs/:jobid/checkpoints JSON payload into a typed snapshot."""
     counts = payload.get("counts")
@@ -91,6 +126,14 @@ def parse_checkpoint_metrics(job_id: str, payload: dict[str, Any]) -> Checkpoint
     completed_info = latest.get("completed") if isinstance(latest, dict) else None
     if not isinstance(completed_info, dict):
         completed_info = None
+
+    summary = payload.get("summary")
+    duration_summary = summary.get("end_to_end_duration") if isinstance(summary, dict) else None
+    size_summary = summary.get("state_size") if isinstance(summary, dict) else None
+    if not isinstance(duration_summary, dict):
+        duration_summary = {}
+    if not isinstance(size_summary, dict):
+        size_summary = {}
 
     external_path = (
         completed_info.get("external_path")
@@ -116,6 +159,12 @@ def parse_checkpoint_metrics(job_id: str, payload: dict[str, Any]) -> Checkpoint
             completed_info.get("latest_ack_timestamp") if completed_info else None
         ),
         latest_external_path=external_path,
+        avg_duration_ms=_optional_float(duration_summary.get("avg")),
+        max_duration_ms=_optional_int(duration_summary.get("max")),
+        p95_duration_ms=_optional_float(duration_summary.get("p95")),
+        avg_state_size_bytes=_optional_float(size_summary.get("avg")),
+        max_state_size_bytes=_optional_int(size_summary.get("max")),
+        consecutive_failures=_count_consecutive_failures(payload.get("history")),
     )
 
 
@@ -215,3 +264,103 @@ def compare_before_after_counts(
         delta_vertices_read_records=after.vertices_read_records - before.vertices_read_records,
         delta_vertices_write_records=after.vertices_write_records - before.vertices_write_records,
     )
+
+
+def record_checkpoint_timing_metrics(
+    job_id: str,
+    rest_url: str | None = None,
+    *,
+    output_path: Path | None = None,
+    timeout_s: float = 5.0,
+    opener: Callable[..., Any] = urlopen,
+) -> dict[str, Any]:
+    """Fetch checkpoint timing metrics and optionally append an NDJSON record."""
+    resolved_url = resolve_flink_rest_url(rest_url)
+    snapshot = fetch_checkpoint_metrics(
+        job_id,
+        resolved_url,
+        timeout_s=timeout_s,
+        opener=opener,
+    )
+    record: dict[str, Any] = {
+        "recorded_at_utc": datetime.now(UTC).isoformat(),
+        "rest_url": resolved_url,
+        **snapshot.to_dict(),
+    }
+    if output_path is not None:
+        if output_path.exists() and output_path.is_dir():
+            raise ValueError(f"Output path must not be a directory: {output_path}")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with output_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+    return record
+
+
+def _resolve_active_job_id(
+    rest_url: str | None,
+    *,
+    job_id: str | None,
+    timeout_s: float,
+    opener: Callable[..., Any] = urlopen,
+) -> str:
+    if job_id is not None:
+        if not job_id.strip():
+            raise ValueError("job_id must not be empty")
+        return job_id.strip()
+    overview = fetch_flink_json("/jobs/overview", rest_url, timeout_s=timeout_s, opener=opener)
+    jobs = overview.get("jobs")
+    if not isinstance(jobs, list) or not jobs:
+        raise FlinkHealthError("No Flink jobs found in /jobs/overview")
+    for state in ("RUNNING", "RESTARTING", "FAILING"):
+        for job in jobs:
+            if (
+                isinstance(job, dict)
+                and job.get("state") == state
+                and isinstance(job.get("jid"), str)
+            ):
+                return job["jid"]
+    first = jobs[0]
+    if isinstance(first, dict) and isinstance(first.get("jid"), str):
+        return first["jid"]
+    raise FlinkHealthError("No valid job ID found in /jobs/overview")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Record Apache Flink checkpoint timing metrics")
+    parser.add_argument("--rest-url", default=None, help="Base Flink REST URL")
+    parser.add_argument("--job-id", default=None, help="Flink job ID (defaults to active job)")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional NDJSON file path to append recorded metrics",
+    )
+    parser.add_argument("--timeout", type=float, default=5.0, help="HTTP timeout in seconds")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        target_job = _resolve_active_job_id(
+            args.rest_url,
+            job_id=args.job_id,
+            timeout_s=args.timeout,
+        )
+        record = record_checkpoint_timing_metrics(
+            target_job,
+            args.rest_url,
+            output_path=args.output,
+            timeout_s=args.timeout,
+        )
+    except (FlinkHealthError, ValueError, OSError) as exc:
+        print(json.dumps({"status": "error", "error": str(exc)}), file=sys.stderr)
+        return 1
+
+    print(json.dumps({"status": "ok", "metrics": record}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
