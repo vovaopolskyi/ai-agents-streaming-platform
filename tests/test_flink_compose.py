@@ -171,3 +171,16 @@ def test_daily_summary_sql_aggregates_1_day_tumbling_window():
     assert "COUNT(DISTINCT `user_id`) AS unique_users" in sql
     assert "AS purchase_count" in sql
     assert "AS total_revenue" in sql
+
+
+def test_compose_and_dockerfile_configure_shared_checkpoint_storage():
+    compose = COMPOSE_FILE.read_text(encoding="utf-8")
+    dockerfile = FLINK_DOCKERFILE.read_text(encoding="utf-8")
+
+    assert "flink_checkpoints:" in compose
+    assert compose.count("flink_checkpoints:/opt/flink/checkpoints") == 2
+    assert compose.count("state.backend.type: hashmap") == 2
+    assert compose.count("state.checkpoints.dir: file:///opt/flink/checkpoints/checkpoints") == 2
+    assert compose.count("state.savepoints.dir: file:///opt/flink/checkpoints/savepoints") == 2
+    assert compose.count("state.checkpoints.num-retained: 3") == 2
+    assert "chown -R flink:flink /opt/flink/checkpoints" in dockerfile

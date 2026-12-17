@@ -73,6 +73,7 @@ services:
     volumes:
       - ./infra/flink/sql:/opt/flink/sql:ro
       - ./infra/flink/submit-sql.sh:/opt/flink/submit-sql.sh:ro
+      - flink_checkpoints:/opt/flink/checkpoints
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
@@ -80,6 +81,10 @@ services:
         rest.address: 0.0.0.0
         rest.bind-address: 0.0.0.0
         rest.port: 8081
+        state.backend.type: hashmap
+        state.checkpoints.dir: file:///opt/flink/checkpoints/checkpoints
+        state.savepoints.dir: file:///opt/flink/checkpoints/savepoints
+        state.checkpoints.num-retained: 3
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null 2>&1"]
       interval: 10s
@@ -95,16 +100,23 @@ services:
       flink-jobmanager:
         condition: service_healthy
     command: taskmanager
+    volumes:
+      - flink_checkpoints:/opt/flink/checkpoints
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
         taskmanager.memory.process.size: 1024m
         taskmanager.numberOfTaskSlots: 2
+        state.backend.type: hashmap
+        state.checkpoints.dir: file:///opt/flink/checkpoints/checkpoints
+        state.savepoints.dir: file:///opt/flink/checkpoints/savepoints
+        state.checkpoints.num-retained: 3
     networks:
       - streaming-network
 
 volumes:
   kafka_data:
+  flink_checkpoints:
 
 networks:
   streaming-network:
