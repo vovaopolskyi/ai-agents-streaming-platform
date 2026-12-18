@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from streaming_platform.storage.layout import (
+    RollingFilePolicy,
     build_s3_uri,
     extract_partition_from_key,
     format_daily_partition_prefix,
@@ -35,3 +36,19 @@ def test_build_s3_uri_and_extract_partition_from_key():
 
     parts = extract_partition_from_key("raw/dt=2026-12-01/hr=10/part-0-0.jsonl")
     assert parts == {"dt": "2026-12-01", "hr": "10"}
+
+
+def test_rolling_file_policy_generates_flink_table_options_and_validates():
+    policy = RollingFilePolicy()
+    opts = policy.to_flink_table_options()
+
+    assert opts["sink.rolling-policy.file-size"] == "64MB"
+    assert opts["sink.rolling-policy.rollover-interval"] == "60 s"
+    assert opts["sink.rolling-policy.inactivity-interval"] == "15 s"
+    assert opts["sink.rolling-policy.check-interval"] == "10 s"
+    assert opts["sink.partition-commit.policy.kind"] == "success-file"
+
+    with pytest.raises(ValueError, match="max_part_size_mb"):
+        RollingFilePolicy(max_part_size_mb=0)
+    with pytest.raises(ValueError, match="partition_commit_trigger"):
+        RollingFilePolicy(partition_commit_trigger="manual")

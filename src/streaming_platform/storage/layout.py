@@ -1,6 +1,7 @@
 """Object storage landing path partition conventions and key helpers."""
 
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 RAW_LANDING_PREFIX = "raw"
@@ -71,3 +72,48 @@ def extract_partition_from_key(key: str) -> dict[str, str]:
         if hr_match:
             partition["hr"] = hr_match.group(1)
     return partition
+
+
+@dataclass(frozen=True)
+class RollingFilePolicy:
+    """Validated Flink filesystem sink batching, rolling, and partition-commit policy."""
+
+    max_part_size_mb: int = 64
+    rollover_interval_s: int = 60
+    inactivity_interval_s: int = 15
+    check_interval_s: int = 10
+    partition_commit_trigger: str = "process-time"
+    partition_commit_delay_s: int = 0
+    partition_commit_policy: str = "success-file"
+
+    def __post_init__(self) -> None:
+        if self.max_part_size_mb < 1:
+            raise ValueError("max_part_size_mb must be >= 1")
+        if self.rollover_interval_s < 1:
+            raise ValueError("rollover_interval_s must be >= 1")
+        if self.inactivity_interval_s < 1:
+            raise ValueError("inactivity_interval_s must be >= 1")
+        if self.check_interval_s < 1:
+            raise ValueError("check_interval_s must be >= 1")
+        if self.partition_commit_delay_s < 0:
+            raise ValueError("partition_commit_delay_s must be >= 0")
+        if self.partition_commit_trigger not in {"process-time", "partition-time"}:
+            raise ValueError(
+                f"Unsupported partition_commit_trigger: {self.partition_commit_trigger!r}"
+            )
+        if self.partition_commit_policy not in {"success-file", "metastore"}:
+            raise ValueError(
+                f"Unsupported partition_commit_policy: {self.partition_commit_policy!r}"
+            )
+
+    def to_flink_table_options(self) -> dict[str, str]:
+        """Return Flink SQL WITH (...) properties for the filesystem connector."""
+        return {
+            "sink.rolling-policy.file-size": f"{self.max_part_size_mb}MB",
+            "sink.rolling-policy.rollover-interval": f"{self.rollover_interval_s} s",
+            "sink.rolling-policy.inactivity-interval": f"{self.inactivity_interval_s} s",
+            "sink.rolling-policy.check-interval": f"{self.check_interval_s} s",
+            "sink.partition-commit.trigger": self.partition_commit_trigger,
+            "sink.partition-commit.delay": f"{self.partition_commit_delay_s} s",
+            "sink.partition-commit.policy.kind": self.partition_commit_policy,
+        }
