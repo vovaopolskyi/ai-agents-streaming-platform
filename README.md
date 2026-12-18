@@ -35,6 +35,7 @@ monitoring, and AI diagnostics are future components.
 |   |-- ARCHITECTURE.md           # Initial architecture decision and planned pipeline
 |   |-- ADR_002_ERROR_HANDLING.md # Error-handling, logging, and dead-letter strategy
 |   |-- ADR_003_PARTITION_KEY.md  # Partition key (user_id) and manual commit ADR
+|   |-- ADR_004_LANDING_FORMAT.md # JSONL vs Parquet object-storage landing ADR
 |   |-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
 |   |-- EXACTLY_ONCE_ACCEPTANCE_CRITERIA.md # End-to-end exactly-once verification gates
 |   |-- FLINK_WEB_UI.md           # Apache Flink Web UI and SQL job walkthrough
