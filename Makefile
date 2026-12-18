@@ -1,4 +1,4 @@
-.PHONY: up down clean ps logs topics-init topics-list buckets-init buckets-list health flink-health flink-sql flink-submit flink-validate flink-recovery s3-inspect replay test lint format check
+.PHONY: up down clean ps logs topics-init topics-list buckets-init buckets-list health flink-health flink-sql flink-submit flink-validate flink-recovery s3-inspect s3-reconcile replay test lint format check
 
 PYTHON ?= python
 
@@ -49,6 +49,9 @@ flink-recovery:
 
 s3-inspect:
 	$(PYTHON) -m streaming_platform.storage.inspect_files
+
+s3-reconcile:
+	$(PYTHON) -m streaming_platform.storage.reconcile
 
 replay:
 	$(PYTHON) -m streaming_platform.replay --input tests/fixtures/valid_events.json
