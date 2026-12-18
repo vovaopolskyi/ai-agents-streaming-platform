@@ -35,6 +35,8 @@ class IsolatedComposeStack:
     env: dict[str, str]
     kafka_port: int
     flink_rest_port: int
+    minio_port: int
+    minio_console_port: int
 
     @property
     def bootstrap_servers(self) -> str:
@@ -43,6 +45,10 @@ class IsolatedComposeStack:
     @property
     def flink_rest_url(self) -> str:
         return f"http://127.0.0.1:{self.flink_rest_port}"
+
+    @property
+    def minio_endpoint_url(self) -> str:
+        return f"http://127.0.0.1:{self.minio_port}"
 
     def run_compose(
         self,
@@ -70,6 +76,8 @@ def isolated_compose_stack(
     project_name = f"streaming-test-{uuid4().hex[:8]}"
     kafka_port = _pick_free_port()
     flink_rest_port = _pick_free_port(exclude={kafka_port})
+    minio_port = _pick_free_port(exclude={kafka_port, flink_rest_port})
+    minio_console_port = _pick_free_port(exclude={kafka_port, flink_rest_port, minio_port})
 
     env = build_docker_env(docker_exe)
     env.update(
@@ -78,8 +86,11 @@ def isolated_compose_stack(
             "STREAMING_NETWORK": f"{project_name}-net",
             "KAFKA_PORT": str(kafka_port),
             "FLINK_REST_PORT": str(flink_rest_port),
+            "MINIO_PORT": str(minio_port),
+            "MINIO_CONSOLE_PORT": str(minio_console_port),
             "KAFKA_BOOTSTRAP_SERVERS": f"127.0.0.1:{kafka_port}",
             "FLINK_REST_URL": f"http://127.0.0.1:{flink_rest_port}",
+            "S3_ENDPOINT_URL": f"http://127.0.0.1:{minio_port}",
         }
     )
 
@@ -91,9 +102,11 @@ def isolated_compose_stack(
         env=env,
         kafka_port=kafka_port,
         flink_rest_port=flink_rest_port,
+        minio_port=minio_port,
+        minio_console_port=minio_console_port,
     )
 
-    long_lived_services = tuple(s for s in services if s != "kafka-init") or (
+    long_lived_services = tuple(s for s in services if s not in {"kafka-init", "minio-init"}) or (
         "kafka",
         "flink-jobmanager",
         "flink-taskmanager",
@@ -110,6 +123,10 @@ def isolated_compose_stack(
         if not services or "kafka-init" in services:
             init_res = stack.run_compose("run", "--rm", "kafka-init", timeout=60.0)
             assert init_res.returncode == 0, init_res.stderr + init_res.stdout
+
+        if "minio-init" in services:
+            minio_init_res = stack.run_compose("run", "--rm", "minio-init", timeout=60.0)
+            assert minio_init_res.returncode == 0, minio_init_res.stderr + minio_init_res.stdout
 
         yield stack
     finally:
