@@ -32,6 +32,22 @@ def test_init_buckets_script_uses_lf_and_is_idempotent():
     assert "${S3_BUCKET:-streaming-events}" in script
 
 
+def test_flink_s3_plugin_and_sink_sql_are_configured():
+    dockerfile = (REPO_ROOT / "infra" / "flink" / "Dockerfile").read_text(encoding="utf-8")
+    compose = COMPOSE_FILE.read_text(encoding="utf-8")
+    sink_sql = (REPO_ROOT / "infra" / "flink" / "sql" / "08_s3_raw_landing.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "flink-s3-fs-hadoop-*.jar /opt/flink/plugins/s3-fs-hadoop/" in dockerfile
+    assert compose.count("s3.endpoint: http://minio:9000") == 2
+    assert compose.count("s3.path.style.access: true") == 2
+    assert "'connector' = 'filesystem'" in sink_sql
+    assert "'path' = 's3a://streaming-events/raw'" in sink_sql
+    assert "'format' = 'json'" in sink_sql
+    assert "PARTITIONED BY (`dt`, `hr`)" in sink_sql
+
+
 def test_compose_renders_minio_service_when_docker_available():
     try:
         docker_exe = find_docker_executable()

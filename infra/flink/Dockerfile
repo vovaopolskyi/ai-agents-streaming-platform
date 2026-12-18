@@ -8,5 +8,6 @@ ADD --chown=flink:flink \
   /opt/flink/lib/flink-sql-connector-kafka-${KAFKA_CONNECTOR_VERSION}.jar
 
 RUN echo "${KAFKA_CONNECTOR_SHA256}  /opt/flink/lib/flink-sql-connector-kafka-${KAFKA_CONNECTOR_VERSION}.jar" | sha256sum -c - \
-  && mkdir -p /opt/flink/checkpoints/checkpoints /opt/flink/checkpoints/savepoints \
-  && chown -R flink:flink /opt/flink/checkpoints
+  && mkdir -p /opt/flink/checkpoints/checkpoints /opt/flink/checkpoints/savepoints /opt/flink/plugins/s3-fs-hadoop \
+  && cp /opt/flink/opt/flink-s3-fs-hadoop-*.jar /opt/flink/plugins/s3-fs-hadoop/ \
+  && chown -R flink:flink /opt/flink/checkpoints /opt/flink/plugins/s3-fs-hadoop
