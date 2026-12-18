@@ -1,4 +1,4 @@
-.PHONY: up down clean ps logs topics-init topics-list health flink-health flink-sql flink-submit flink-validate replay test lint format check
+.PHONY: up down clean ps logs topics-init topics-list health flink-health flink-sql flink-submit flink-validate flink-recovery replay test lint format check
 
 PYTHON ?= python
 
@@ -37,6 +37,9 @@ flink-submit:
 
 flink-validate:
 	$(PYTHON) -m streaming_platform.flink.sql_validate
+
+flink-recovery:
+	$(PYTHON) -m streaming_platform.flink.recovery
 
 replay:
 	$(PYTHON) -m streaming_platform.replay --input tests/fixtures/valid_events.json

@@ -37,6 +37,17 @@ else
 fi
 
 : > "${COMBINED_SQL}"
+if [ -n "${FLINK_SAVEPOINT_PATH:-}" ]; then
+  case "${FLINK_SAVEPOINT_PATH}" in
+    *"'"*|*";"*|*"
+"*)
+      echo "Invalid FLINK_SAVEPOINT_PATH: must not contain quotes, semicolons, or newlines" >&2
+      exit 1
+      ;;
+  esac
+  printf "SET 'execution.savepoint.path' = '%s';\n" "${FLINK_SAVEPOINT_PATH}" >> "${COMBINED_SQL}"
+fi
+
 for file in ${SQL_FILES}; do
   if [ ! -f "${file}" ]; then
     echo "Missing SQL file: ${file}" >&2

@@ -114,6 +114,7 @@ def test_submit_sql_script_uses_lf_and_invokes_sql_client():
     assert "/overview" in script
     assert "/jobs/overview" in script
     assert "FLINK_REPLACE_RUNNING" in script
+    assert "FLINK_SAVEPOINT_PATH" in script
     assert "/opt/flink/bin/sql-client.sh -f" in script
     assert "03_source_to_sink.sql" in script
 
@@ -171,3 +172,47 @@ def test_daily_summary_sql_aggregates_1_day_tumbling_window():
     assert "COUNT(DISTINCT `user_id`) AS unique_users" in sql
     assert "AS purchase_count" in sql
     assert "AS total_revenue" in sql
+
+
+def test_compose_and_dockerfile_configure_shared_checkpoint_storage():
+    compose = COMPOSE_FILE.read_text(encoding="utf-8")
+    dockerfile = FLINK_DOCKERFILE.read_text(encoding="utf-8")
+
+    assert "flink_checkpoints:" in compose
+    assert compose.count("flink_checkpoints:/opt/flink/checkpoints") == 2
+    assert compose.count("state.backend.type: hashmap") == 2
+    assert compose.count("state.checkpoints.dir: file:///opt/flink/checkpoints/checkpoints") == 2
+    assert compose.count("state.savepoints.dir: file:///opt/flink/checkpoints/savepoints") == 2
+    assert compose.count("state.checkpoints.num-retained: 3") == 2
+    assert "chown -R flink:flink /opt/flink/checkpoints" in dockerfile
+
+
+def test_bootstrap_sql_enables_periodic_checkpoints():
+    bootstrap = (REPO_ROOT / "infra" / "flink" / "sql" / "00_bootstrap.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "'execution.checkpointing.interval' = '10 s'" in bootstrap
+    assert "'execution.checkpointing.mode' = 'EXACTLY_ONCE'" in bootstrap
+    assert "'execution.checkpointing.timeout' = '60 s'" in bootstrap
+    assert "'execution.checkpointing.min-pause' = '2 s'" in bootstrap
+    assert "'execution.checkpointing.max-concurrent-checkpoints' = '1'" in bootstrap
+    assert (
+        "'execution.checkpointing.externalized-checkpoint-retention' = 'RETAIN_ON_CANCELLATION'"
+        in bootstrap
+    )
+    assert "'execution.checkpointing.tolerable-failed-checkpoints' = '3'" in bootstrap
+
+
+def test_restart_strategy_is_configured_in_compose_and_bootstrap_sql():
+    compose = COMPOSE_FILE.read_text(encoding="utf-8")
+    bootstrap = (REPO_ROOT / "infra" / "flink" / "sql" / "00_bootstrap.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "restart-strategy.type: fixed-delay" in compose
+    assert "restart-strategy.fixed-delay.attempts: 6" in compose
+    assert "restart-strategy.fixed-delay.delay: 5 s" in compose
+    assert "'restart-strategy.type' = 'fixed-delay'" in bootstrap
+    assert "'restart-strategy.fixed-delay.attempts' = '6'" in bootstrap
+    assert "'restart-strategy.fixed-delay.delay' = '5 s'" in bootstrap

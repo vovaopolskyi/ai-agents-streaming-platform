@@ -19,7 +19,7 @@ monitoring, and AI diagnostics are future components.
 |   |-- config.py            # GeneratorConfig, env loading, and input validation
 |   |-- dev.py               # Cross-platform dev runner (Docker, tests, lint)
 |   |-- events.py            # Purchase, click, and view event schemas and factories
-|   |-- flink/               # Flink REST API health probe and SQL validator
+|   |-- flink/               # Flink health, SQL validation, checkpoints, and recovery CLI
 |   |-- generator.py         # Event stream iterator and CLI entrypoint
 |   |-- kafka/               # Kafka serialization, producer, consumer, and offset example
 |   |-- logging_utils.py     # Structured JSON stderr logging configuration
@@ -36,12 +36,15 @@ monitoring, and AI diagnostics are future components.
 |   |-- ADR_002_ERROR_HANDLING.md # Error-handling, logging, and dead-letter strategy
 |   |-- ADR_003_PARTITION_KEY.md  # Partition key (user_id) and manual commit ADR
 |   |-- EVENT_CONTRACT.md         # Event envelope, fields, and validation contract
+|   |-- EXACTLY_ONCE_ACCEPTANCE_CRITERIA.md # End-to-end exactly-once verification gates
 |   |-- FLINK_WEB_UI.md           # Apache Flink Web UI and SQL job walkthrough
 |   |-- INVALID_EVENT_SIDE_PATH.md# Two-tier Flink dead-letter routing plan
 |   |-- KAFKA_LISTENERS.md        # Local Kafka KRaft listener and port mapping guide
 |   |-- KAFKA_TROUBLESHOOTING.md  # Common Kafka startup and Docker Compose fixes
 |   |-- NETWORK_TOPOLOGY.md       # Host and Docker bridge network diagram
 |   |-- OUT_OF_ORDER_SEMANTICS.md # Event-time, watermarks, and late-event handling
+|   |-- SINK_LIMITATIONS.md       # Why current print/DLQ sinks are at-least-once
+|   |-- SOURCE_OFFSET_RESTORATION.md # Kafka source offset restoration from checkpoints
 |   `-- TOPIC_NAMING.md           # Topic naming, partitions, and retention rules
 |-- docker-compose.yml            # Local Kafka KRaft and Apache Flink 1.20.1 stack
 |-- infra/
@@ -162,16 +165,17 @@ On Linux/macOS you can also use `make up`, `make topics-list`, `make health`, `m
 
 ```powershell
 $env:RUN_DOCKER_TESTS = '1'
-.\.venv\Scripts\python.exe -m pytest tests/test_docker_compose.py tests/test_kafka_integration.py tests/test_flink_smoke.py tests/test_flink_transformations.py -v
+.\.venv\Scripts\python.exe -m pytest tests/test_docker_compose.py tests/test_kafka_integration.py tests/test_flink_smoke.py tests/test_flink_transformations.py tests/test_flink_recovery.py -v
 ```
 
-Validate Flink SQL scripts statically or submit the initial streaming job:
+Validate Flink SQL scripts statically, inspect recovery/checkpoints, or submit the initial streaming job:
 
 ```powershell
 .\.venv\Scripts\python.exe -m streaming_platform.dev flink-validate
 .\.venv\Scripts\python.exe -m streaming_platform.dev flink-health
 .\.venv\Scripts\python.exe -m streaming_platform.dev replay
 .\.venv\Scripts\python.exe -m streaming_platform.dev flink-submit
+.\.venv\Scripts\python.exe -m streaming_platform.dev flink-recovery
 ```
 
 Run the manual offset commit consumer example against the running Kafka broker:
@@ -180,7 +184,7 @@ Run the manual offset commit consumer example against the running Kafka broker:
 .\.venv\Scripts\python.exe -m streaming_platform.kafka.manual_offset_example --topic purchases --max-messages 5
 ```
 
-See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
+See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [source offset restoration](docs/SOURCE_OFFSET_RESTORATION.md), [sink limitations](docs/SINK_LIMITATIONS.md), [exactly-once acceptance criteria](docs/EXACTLY_ONCE_ACCEPTANCE_CRITERIA.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
 
 ## Architecture decision
 
@@ -230,12 +234,14 @@ Those integration criteria have not been demonstrated by this local generator.
 ## Current limitations
 
 Events can be generated, validated at runtime with `parse_event()`, written to
-NDJSON files, published/consumed via Kafka (`streaming_platform.kafka`), and
+NDJSON files, published/consumed via Kafka (`streaming_platform.kafka`),
 processed by Flink SQL event-time tumbling windows (`04_tumbling_windows.sql`,
-`06_daily_summary.sql`, `07_per_user_aggregation.sql`), but Flink checkpoints,
-S3/MinIO object storage landing, metrics alerts, and AI diagnostic agents are
-not implemented yet. `.env.example` documents generator, Kafka, Flink, and
-future service settings.
+`06_daily_summary.sql`, `07_per_user_aggregation.sql`), and recovered across
+TaskManager failures using periodic Flink checkpoints (`streaming_platform.flink.recovery`,
+`streaming_platform.flink.checkpoints`). S3/MinIO object storage landing, full
+monitoring/alerting pipelines, and AI diagnostic agents are not implemented yet.
+`.env.example` documents generator, Kafka, Flink, and future service settings.
 
-Exactly-once processing is an unverified target for a future source/sink
-configuration. Use synthetic data only and keep real credentials outside Git.
+End-to-end exactly-once processing is **not** claimed because current `print` and
+DLQ sinks are non-transactional ([sink limitations](docs/SINK_LIMITATIONS.md)).
+Use synthetic data only and keep real credentials outside Git.

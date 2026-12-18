@@ -7,4 +7,6 @@ ADD --chown=flink:flink \
   https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/${KAFKA_CONNECTOR_VERSION}/flink-sql-connector-kafka-${KAFKA_CONNECTOR_VERSION}.jar \
   /opt/flink/lib/flink-sql-connector-kafka-${KAFKA_CONNECTOR_VERSION}.jar
 
-RUN echo "${KAFKA_CONNECTOR_SHA256}  /opt/flink/lib/flink-sql-connector-kafka-${KAFKA_CONNECTOR_VERSION}.jar" | sha256sum -c -
+RUN echo "${KAFKA_CONNECTOR_SHA256}  /opt/flink/lib/flink-sql-connector-kafka-${KAFKA_CONNECTOR_VERSION}.jar" | sha256sum -c - \
+  && mkdir -p /opt/flink/checkpoints/checkpoints /opt/flink/checkpoints/savepoints \
+  && chown -R flink:flink /opt/flink/checkpoints
