@@ -42,6 +42,7 @@ monitoring, and AI diagnostics are future components.
 |   |-- INVALID_EVENT_SIDE_PATH.md# Two-tier Flink dead-letter routing plan
 |   |-- KAFKA_LISTENERS.md        # Local Kafka KRaft listener and port mapping guide
 |   |-- KAFKA_TROUBLESHOOTING.md  # Common Kafka startup and Docker Compose fixes
+|   |-- LATE_EVENT_HANDLING_S3.md # Late-event partition and _SUCCESS behavior in S3 landing
 |   |-- NETWORK_TOPOLOGY.md       # Host and Docker bridge network diagram
 |   |-- OUT_OF_ORDER_SEMANTICS.md # Event-time, watermarks, and late-event handling
 |   |-- SINK_LIMITATIONS.md       # Why current print/DLQ sinks are at-least-once
@@ -185,7 +186,7 @@ Run the manual offset commit consumer example against the running Kafka broker:
 .\.venv\Scripts\python.exe -m streaming_platform.kafka.manual_offset_example --topic purchases --max-messages 5
 ```
 
-See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [source offset restoration](docs/SOURCE_OFFSET_RESTORATION.md), [sink limitations](docs/SINK_LIMITATIONS.md), [exactly-once acceptance criteria](docs/EXACTLY_ONCE_ACCEPTANCE_CRITERIA.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
+See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [source offset restoration](docs/SOURCE_OFFSET_RESTORATION.md), [sink limitations](docs/SINK_LIMITATIONS.md), [exactly-once acceptance criteria](docs/EXACTLY_ONCE_ACCEPTANCE_CRITERIA.md), [ADR 004 landing format](docs/ADR_004_LANDING_FORMAT.md), [S3 late-event note](docs/LATE_EVENT_HANDLING_S3.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
 
 ## Architecture decision
 
