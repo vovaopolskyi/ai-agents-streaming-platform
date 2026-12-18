@@ -95,6 +95,7 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
     ),
     "flink-validate": lambda: [sys.executable, "-m", "streaming_platform.flink.sql_validate"],
     "flink-recovery": lambda: [sys.executable, "-m", "streaming_platform.flink.recovery"],
+    "s3-inspect": lambda: [sys.executable, "-m", "streaming_platform.storage.inspect_files"],
     "replay": lambda: [
         sys.executable,
         "-m",
