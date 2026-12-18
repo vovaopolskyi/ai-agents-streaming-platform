@@ -20,6 +20,16 @@ def test_compose_defines_local_minio_service():
     assert "minio_data:/data" in text
     assert "/minio/health/live" in text
     assert "minio_data:" in text
+    assert "minio-init:" in text
+    assert "./infra/minio:/infra/minio:ro" in text
+
+
+def test_init_buckets_script_uses_lf_and_is_idempotent():
+    raw = (REPO_ROOT / "infra" / "minio" / "init-buckets.sh").read_bytes()
+    assert b"\r\n" not in raw
+    script = raw.decode("utf-8")
+    assert "mc mb --ignore-existing" in script
+    assert "${S3_BUCKET:-streaming-events}" in script
 
 
 def test_compose_renders_minio_service_when_docker_available():
