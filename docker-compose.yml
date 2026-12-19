@@ -88,6 +88,10 @@ services:
         restart-strategy.type: fixed-delay
         restart-strategy.fixed-delay.attempts: 6
         restart-strategy.fixed-delay.delay: 5 s
+        s3.endpoint: http://minio:9000
+        s3.path.style.access: true
+        s3.access-key: ${S3_ACCESS_KEY:-minioadmin}
+        s3.secret-key: ${S3_SECRET_KEY:-minioadmin}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null 2>&1"]
       interval: 10s
@@ -114,12 +118,56 @@ services:
         state.checkpoints.dir: file:///opt/flink/checkpoints/checkpoints
         state.savepoints.dir: file:///opt/flink/checkpoints/savepoints
         state.checkpoints.num-retained: 3
+        s3.endpoint: http://minio:9000
+        s3.path.style.access: true
+        s3.access-key: ${S3_ACCESS_KEY:-minioadmin}
+        s3.secret-key: ${S3_SECRET_KEY:-minioadmin}
+    networks:
+      - streaming-network
+
+  minio:
+    # Pinned multi-arch MinIO community image for local S3-compatible storage.
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    command: server /data --console-address ":9001"
+    environment:
+      # Local-only test/development defaults; override via .env for custom setups.
+      MINIO_ROOT_USER: "${S3_ACCESS_KEY:-minioadmin}"
+      MINIO_ROOT_PASSWORD: "${S3_SECRET_KEY:-minioadmin}"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - streaming-network
+
+  minio-init:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_INTERNAL_ENDPOINT: "http://minio:9000"
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-minioadmin}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:-minioadmin}"
+      S3_BUCKET: "${S3_BUCKET:-streaming-events}"
+    volumes:
+      - ./infra/minio:/infra/minio:ro
+    entrypoint: ["/bin/sh", "/infra/minio/init-buckets.sh"]
+    restart: "no"
     networks:
       - streaming-network
 
 volumes:
   kafka_data:
   flink_checkpoints:
+  minio_data:
 
 networks:
   streaming-network:

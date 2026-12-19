@@ -1,4 +1,4 @@
-.PHONY: up down clean ps logs topics-init topics-list health flink-health flink-sql flink-submit flink-validate flink-recovery replay test lint format check
+.PHONY: up down clean ps logs topics-init topics-list buckets-init buckets-list health flink-health flink-sql flink-submit flink-validate flink-recovery s3-inspect s3-reconcile replay test lint format check
 
 PYTHON ?= python
 
@@ -23,6 +23,12 @@ topics-init:
 topics-list:
 	docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
 
+buckets-init:
+	docker compose run --rm minio-init
+
+buckets-list:
+	docker compose run --rm --entrypoint /bin/sh minio-init -c 'mc alias set local http://minio:9000 "$${S3_ACCESS_KEY:-minioadmin}" "$${S3_SECRET_KEY:-minioadmin}" >/dev/null && mc ls local'
+
 health:
 	docker compose exec -T kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
 
@@ -40,6 +46,12 @@ flink-validate:
 
 flink-recovery:
 	$(PYTHON) -m streaming_platform.flink.recovery
+
+s3-inspect:
+	$(PYTHON) -m streaming_platform.storage.inspect_files
+
+s3-reconcile:
+	$(PYTHON) -m streaming_platform.storage.reconcile
 
 replay:
 	$(PYTHON) -m streaming_platform.replay --input tests/fixtures/valid_events.json

@@ -57,6 +57,19 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
         "kafka:29092",
         "--list",
     ),
+    "buckets-init": lambda: _docker_compose("run", "--rm", "minio-init"),
+    "buckets-list": lambda: _docker_compose(
+        "run",
+        "--rm",
+        "--entrypoint",
+        "/bin/sh",
+        "minio-init",
+        "-c",
+        (
+            'mc alias set local http://minio:9000 "${S3_ACCESS_KEY:-minioadmin}" '
+            '"${S3_SECRET_KEY:-minioadmin}" >/dev/null && mc ls local'
+        ),
+    ),
     "health": lambda: _docker_compose(
         "exec",
         "-T",
@@ -82,6 +95,8 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
     ),
     "flink-validate": lambda: [sys.executable, "-m", "streaming_platform.flink.sql_validate"],
     "flink-recovery": lambda: [sys.executable, "-m", "streaming_platform.flink.recovery"],
+    "s3-inspect": lambda: [sys.executable, "-m", "streaming_platform.storage.inspect_files"],
+    "s3-reconcile": lambda: [sys.executable, "-m", "streaming_platform.storage.reconcile"],
     "replay": lambda: [
         sys.executable,
         "-m",
