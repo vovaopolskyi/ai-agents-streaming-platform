@@ -1,5 +1,6 @@
 """Read-only Flink job, checkpoint, and backpressure/busy metric collectors."""
 
+import math
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -140,4 +141,140 @@ def read_checkpoint_health(
         checkpoint_age_ms=age_ms,
         failure_rate=round(failure_rate, 6),
         has_external_checkpoint=bool(snapshot.latest_external_path),
+    )
+
+
+def _optional_ratio(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        num = float(value)
+        return num if math.isfinite(num) else None
+    if isinstance(value, str):
+        try:
+            num = float(value)
+        except ValueError:
+            return None
+        return num if math.isfinite(num) else None
+    return None
+
+
+@dataclass(frozen=True)
+class VertexBackpressureMetrics:
+    """Backpressure, busy, and idle ratios observed for a single Flink job vertex."""
+
+    vertex_id: str
+    vertex_name: str
+    status: str
+    backpressure_level: str
+    busy_ratio: float | None
+    idle_ratio: float | None
+    backpressure_ratio: float | None
+    read_records: int
+    write_records: int
+
+
+@dataclass(frozen=True)
+class BackpressureSummary:
+    """Aggregated busy and backpressure ratios across all vertices of a Flink job."""
+
+    job_id: str
+    overall_level: str
+    max_busy_ratio: float | None
+    max_backpressure_ratio: float | None
+    min_idle_ratio: float | None
+    vertices: tuple[VertexBackpressureMetrics, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "job_id": self.job_id,
+            "overall_level": self.overall_level,
+            "max_busy_ratio": self.max_busy_ratio,
+            "max_backpressure_ratio": self.max_backpressure_ratio,
+            "min_idle_ratio": self.min_idle_ratio,
+            "vertices": [asdict(vertex) for vertex in self.vertices],
+        }
+
+
+def read_backpressure_metrics(
+    client: FlinkRestClient,
+    job_id: str,
+) -> BackpressureSummary:
+    """Read vertex-level backpressure, busy, and idle ratios from Flink REST."""
+    details = client.get_job_details(job_id)
+    vertices_raw = details.get("vertices")
+    if not isinstance(vertices_raw, list):
+        raise FlinkHealthError(f"Job {job_id} details missing 'vertices' list")
+
+    level_rank = {"unknown": 0, "ok": 1, "low": 2, "high": 3}
+    overall_level = "unknown"
+    vertex_metrics: list[VertexBackpressureMetrics] = []
+
+    for vertex in vertices_raw:
+        if not isinstance(vertex, dict):
+            continue
+        vid = vertex.get("id")
+        vname = vertex.get("name", "")
+        if not isinstance(vid, str) or not vid:
+            continue
+
+        metrics = vertex.get("metrics") if isinstance(vertex.get("metrics"), dict) else {}
+        read_records = _optional_int(metrics.get("read-records")) or 0
+        write_records = _optional_int(metrics.get("write-records")) or 0
+
+        bp_payload = client.get_vertex_backpressure(job_id, vid)
+        bp_status = str(bp_payload.get("status", "unknown"))
+        raw_level = str(
+            bp_payload.get("backpressure-level") or bp_payload.get("backpressureLevel") or "unknown"
+        ).lower()
+        if raw_level not in level_rank:
+            raw_level = "unknown"
+
+        subtasks = (
+            bp_payload.get("subtasks") if isinstance(bp_payload.get("subtasks"), list) else []
+        )
+        busy_vals: list[float] = []
+        idle_vals: list[float] = []
+        bp_vals: list[float] = []
+        for sub in subtasks:
+            if not isinstance(sub, dict):
+                continue
+            b_val = _optional_ratio(sub.get("busyRatio"))
+            i_val = _optional_ratio(sub.get("idleRatio"))
+            r_val = _optional_ratio(sub.get("ratio"))
+            if b_val is not None:
+                busy_vals.append(b_val)
+            if i_val is not None:
+                idle_vals.append(i_val)
+            if r_val is not None:
+                bp_vals.append(r_val)
+
+        if level_rank[raw_level] > level_rank[overall_level]:
+            overall_level = raw_level
+
+        vertex_metrics.append(
+            VertexBackpressureMetrics(
+                vertex_id=vid,
+                vertex_name=str(vname),
+                status=bp_status,
+                backpressure_level=raw_level,
+                busy_ratio=max(busy_vals) if busy_vals else None,
+                idle_ratio=min(idle_vals) if idle_vals else None,
+                backpressure_ratio=max(bp_vals) if bp_vals else None,
+                read_records=read_records,
+                write_records=write_records,
+            )
+        )
+
+    all_busy = [v.busy_ratio for v in vertex_metrics if v.busy_ratio is not None]
+    all_bp = [v.backpressure_ratio for v in vertex_metrics if v.backpressure_ratio is not None]
+    all_idle = [v.idle_ratio for v in vertex_metrics if v.idle_ratio is not None]
+
+    return BackpressureSummary(
+        job_id=job_id,
+        overall_level=overall_level,
+        max_busy_ratio=max(all_busy) if all_busy else None,
+        max_backpressure_ratio=max(all_bp) if all_bp else None,
+        min_idle_ratio=min(all_idle) if all_idle else None,
+        vertices=tuple(vertex_metrics),
     )

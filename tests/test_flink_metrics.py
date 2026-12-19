@@ -6,7 +6,11 @@ import pytest
 
 from streaming_platform.flink.health import FlinkHealthError
 from streaming_platform.flink.rest_client import FlinkRestClient
-from streaming_platform.monitoring.flink_metrics import read_checkpoint_health, read_job_health
+from streaming_platform.monitoring.flink_metrics import (
+    read_backpressure_metrics,
+    read_checkpoint_health,
+    read_job_health,
+)
 
 
 class _FakeResponse:
@@ -152,3 +156,52 @@ def test_read_checkpoint_health_computes_age_and_failure_rate():
     assert health.failure_rate == 0.25
     assert health.has_external_checkpoint is True
     assert health.snapshot.consecutive_failures == 1
+
+
+def test_read_backpressure_metrics_aggregates_busy_idle_and_levels():
+    opener = _mock_opener(
+        {
+            "/jobs/job-1": {
+                "jid": "job-1",
+                "vertices": [
+                    {
+                        "id": "v-src",
+                        "name": "Source: kafka_events_raw",
+                        "metrics": {"read-records": 0, "write-records": 100},
+                    },
+                    {
+                        "id": "v-sink",
+                        "name": "Sink: s3_events_raw_sink",
+                        "metrics": {"read-records": 100, "write-records": 100},
+                    },
+                ],
+            },
+            "/jobs/job-1/vertices/v-src/backpressure": {
+                "status": "ok",
+                "backpressure-level": "high",
+                "subtasks": [
+                    {
+                        "subtask": 0,
+                        "backpressureLevel": "high",
+                        "ratio": 0.72,
+                        "idleRatio": 0.05,
+                        "busyRatio": 0.91,
+                    }
+                ],
+            },
+            "/jobs/job-1/vertices/v-sink/backpressure": {
+                "status": "deprecated",
+                "backpressure-level": "ok",
+                "subtasks": [],
+            },
+        }
+    )
+    client = FlinkRestClient("http://127.0.0.1:8081", opener=opener)
+
+    summary = read_backpressure_metrics(client, "job-1")
+
+    assert summary.overall_level == "high"
+    assert summary.max_busy_ratio == 0.91
+    assert summary.max_backpressure_ratio == 0.72
+    assert summary.min_idle_ratio == 0.05
+    assert summary.vertices[1].busy_ratio is None
