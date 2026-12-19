@@ -23,6 +23,7 @@ monitoring, and AI diagnostics are future components.
 |   |-- generator.py         # Event stream iterator and CLI entrypoint
 |   |-- kafka/               # Kafka serialization, producer, consumer, and offset example
 |   |-- logging_utils.py     # Structured JSON stderr logging configuration
+|   |-- monitoring/          # Flink/Kafka metrics snapshots, lag observer, and alert rules
 |   |-- replay.py            # Sample dataset replay CLI into Kafka
 |   |-- storage/             # MinIO/S3 config, SigV4 client, partition layout, inspect & reconcile CLI
 |   |-- validation.py        # Runtime event parsing and schema validation
@@ -45,6 +46,7 @@ monitoring, and AI diagnostics are future components.
 |   |-- KAFKA_TROUBLESHOOTING.md  # Common Kafka startup and Docker Compose fixes
 |   |-- LATE_EVENT_HANDLING_S3.md # Late-event partition and _SUCCESS behavior in S3 landing
 |   |-- METRICS_DASHBOARD_WALKTHROUGH.md # Flink Web UI and monitoring CLI walkthrough
+|   |-- METRICS_LIMITATIONS.md  # Polling, backpressure sampling, and alert scope limits
 |   |-- NETWORK_TOPOLOGY.md       # Host and Docker bridge network diagram
 |   |-- OUT_OF_ORDER_SEMANTICS.md # Event-time, watermarks, and late-event handling
 |   |-- SINK_LIMITATIONS.md       # Why current print/DLQ sinks are at-least-once
@@ -167,7 +169,7 @@ Start the single-node KRaft Kafka broker and initialize default topics (`purchas
 .\.venv\Scripts\python.exe -m streaming_platform.dev clean
 ```
 
-On Linux/macOS you can also use `make up`, `make topics-list`, `make buckets-init`, `make buckets-list`, `make health`, `make flink-health`, `make flink-validate`, `make s3-inspect`, `make s3-reconcile`, `make replay`, `make flink-submit`, and `make clean`. To run the live Docker Compose, Kafka, MinIO, and Flink integration tests:
+On Linux/macOS you can also use `make up`, `make topics-list`, `make buckets-init`, `make buckets-list`, `make health`, `make flink-health`, `make flink-validate`, `make s3-inspect`, `make s3-reconcile`, `make metrics-snapshot`, `make alerts-check`, `make replay`, `make flink-submit`, and `make clean`. To run the live Docker Compose, Kafka, MinIO, and Flink integration tests:
 
 ```powershell
 $env:RUN_DOCKER_TESTS = '1'
@@ -185,6 +187,8 @@ Validate Flink SQL scripts statically, inspect recovery/checkpoints/S3 files, or
 .\.venv\Scripts\python.exe -m streaming_platform.dev flink-recovery
 .\.venv\Scripts\python.exe -m streaming_platform.dev s3-inspect
 .\.venv\Scripts\python.exe -m streaming_platform.dev s3-reconcile
+.\.venv\Scripts\python.exe -m streaming_platform.dev metrics-snapshot
+.\.venv\Scripts\python.exe -m streaming_platform.dev alerts-check
 ```
 
 Run the manual offset commit consumer example against the running Kafka broker:
@@ -193,7 +197,7 @@ Run the manual offset commit consumer example against the running Kafka broker:
 .\.venv\Scripts\python.exe -m streaming_platform.kafka.manual_offset_example --topic purchases --max-messages 5
 ```
 
-See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [metrics walkthrough](docs/METRICS_DASHBOARD_WALKTHROUGH.md), [source offset restoration](docs/SOURCE_OFFSET_RESTORATION.md), [sink limitations](docs/SINK_LIMITATIONS.md), [exactly-once acceptance criteria](docs/EXACTLY_ONCE_ACCEPTANCE_CRITERIA.md), [ADR 004 landing format](docs/ADR_004_LANDING_FORMAT.md), [S3 late-event note](docs/LATE_EVENT_HANDLING_S3.md), [S3 permission minimums](docs/S3_PERMISSION_MINIMUMS.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
+See [Flink Web UI guide](docs/FLINK_WEB_UI.md), [metrics walkthrough](docs/METRICS_DASHBOARD_WALKTHROUGH.md), [metrics limitations](docs/METRICS_LIMITATIONS.md), [source offset restoration](docs/SOURCE_OFFSET_RESTORATION.md), [sink limitations](docs/SINK_LIMITATIONS.md), [exactly-once acceptance criteria](docs/EXACTLY_ONCE_ACCEPTANCE_CRITERIA.md), [ADR 004 landing format](docs/ADR_004_LANDING_FORMAT.md), [S3 late-event note](docs/LATE_EVENT_HANDLING_S3.md), [S3 permission minimums](docs/S3_PERMISSION_MINIMUMS.md), [out-of-order semantics](docs/OUT_OF_ORDER_SEMANTICS.md), [invalid event side-path plan](docs/INVALID_EVENT_SIDE_PATH.md), [network topology](docs/NETWORK_TOPOLOGY.md), [listener configuration](docs/KAFKA_LISTENERS.md), [topic naming](docs/TOPIC_NAMING.md), [partition key ADR](docs/ADR_003_PARTITION_KEY.md), and [startup troubleshooting](docs/KAFKA_TROUBLESHOOTING.md).
 
 ## Architecture decision
 
@@ -248,8 +252,9 @@ processed by Flink SQL event-time tumbling windows (`04_tumbling_windows.sql`,
 `06_daily_summary.sql`, `07_per_user_aggregation.sql`), recovered across
 TaskManager failures using periodic Flink checkpoints (`streaming_platform.flink.recovery`,
 `streaming_platform.flink.checkpoints`), and landed into partitioned MinIO/S3 JSONL
-(`08_s3_raw_landing.sql`, `streaming_platform.storage`). Full monitoring/alerting
-pipelines and AI diagnostic agents are not implemented yet. `.env.example` documents
+(`08_s3_raw_landing.sql`, `streaming_platform.storage`), and observed via Flink/Kafka
+metrics snapshots and rule-based alerts (`streaming_platform.monitoring`). AI diagnostic
+agents and policy/approval controls are not implemented yet. `.env.example` documents
 generator, Kafka, Flink, MinIO/S3, and future service settings.
 
 End-to-end exactly-once processing is **not** claimed until all gates in
