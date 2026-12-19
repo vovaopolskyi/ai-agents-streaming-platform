@@ -3,7 +3,10 @@
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from streaming_platform.flink.checkpoints import CheckpointAlertThresholds
+from streaming_platform.flink.checkpoints import (
+    CheckpointAlertThresholds,
+    evaluate_checkpoint_alert,
+)
 from streaming_platform.monitoring.snapshot import PipelineMetricsSnapshot
 
 VALID_SEVERITIES = ("info", "warning", "critical")
@@ -164,3 +167,34 @@ def evaluate_latency_alerts(
         )
 
     return alerts
+
+
+def evaluate_checkpoint_alerts(
+    snapshot: PipelineMetricsSnapshot,
+    thresholds: AlertRuleThresholds | None = None,
+) -> list[AlertEvent]:
+    """Evaluate checkpoint health alert rules using CheckpointAlertThresholds."""
+    cfg = AlertRuleThresholds() if thresholds is None else thresholds
+    chk = snapshot.checkpoints.snapshot
+    now_ms: int | None = None
+    if (
+        chk.last_completed_timestamp_ms is not None
+        and snapshot.checkpoints.checkpoint_age_ms is not None
+    ):
+        now_ms = chk.last_completed_timestamp_ms + snapshot.checkpoints.checkpoint_age_ms
+
+    evaluation = evaluate_checkpoint_alert(chk, thresholds=cfg.checkpoint, now_ms=now_ms)
+    if not evaluation.triggered:
+        return []
+
+    return [
+        AlertEvent(
+            rule_id="checkpoint.health",
+            dedupe_key=f"checkpoint.health:{snapshot.job_health.job_id}",
+            severity=evaluation.severity,
+            title="Flink checkpoint health degraded",
+            message="; ".join(evaluation.reasons),
+            evidence=evaluation.evidence,
+            observed_at_utc=snapshot.captured_at_utc,
+        )
+    ]

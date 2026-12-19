@@ -2,7 +2,11 @@ import pytest
 
 from streaming_platform.flink.checkpoints import CheckpointMetricsSnapshot
 from streaming_platform.flink.health import FlinkClusterOverview
-from streaming_platform.monitoring.alerts import AlertRuleThresholds, evaluate_latency_alerts
+from streaming_platform.monitoring.alerts import (
+    AlertRuleThresholds,
+    evaluate_checkpoint_alerts,
+    evaluate_latency_alerts,
+)
 from streaming_platform.monitoring.flink_metrics import (
     BackpressureSummary,
     CheckpointHealthMetrics,
@@ -119,3 +123,20 @@ def test_evaluate_latency_alerts_fires_on_lag_and_backpressure():
 def test_alert_rule_thresholds_validate_ranges():
     with pytest.raises(ValueError, match="critical_lag_records"):
         AlertRuleThresholds(warning_lag_records=100, critical_lag_records=50)
+
+
+def test_evaluate_checkpoint_alerts_bridges_checkpoint_evaluator():
+    assert evaluate_checkpoint_alerts(_make_snapshot()) == []
+
+    alerts = evaluate_checkpoint_alerts(
+        _make_snapshot(
+            failed_chk=2,
+            consecutive_chk_failures=2,
+            chk_duration_ms=45_000,
+            chk_age_ms=90_000,
+        )
+    )
+    assert len(alerts) == 1
+    assert alerts[0].rule_id == "checkpoint.health"
+    assert alerts[0].severity == "critical"
+    assert "Consecutive checkpoint failures" in alerts[0].message
