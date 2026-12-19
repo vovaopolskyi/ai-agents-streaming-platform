@@ -53,13 +53,13 @@ def _require_int_field(payload: dict[str, Any], key: str) -> int:
     return value
 
 
-def fetch_flink_json(
+def fetch_flink_payload(
     path: str,
     rest_url: str | None = None,
     *,
     timeout_s: float = 5.0,
     opener: Callable[..., Any] = urlopen,
-) -> dict[str, Any]:
+) -> Any:
     """Perform an HTTP GET request against a Flink REST API JSON endpoint."""
     base_url = resolve_flink_rest_url(rest_url)
     normalized_path = path if path.startswith("/") else f"/{path}"
@@ -78,10 +78,26 @@ def fetch_flink_json(
         raise FlinkHealthError(f"Failed to reach Flink REST API at {endpoint}: {exc}") from exc
 
     try:
-        payload = json.loads(raw_body)
+        return json.loads(raw_body)
     except json.JSONDecodeError as exc:
         raise FlinkHealthError(f"Flink {normalized_path} returned invalid JSON: {exc.msg}") from exc
 
+
+def fetch_flink_json(
+    path: str,
+    rest_url: str | None = None,
+    *,
+    timeout_s: float = 5.0,
+    opener: Callable[..., Any] = urlopen,
+) -> dict[str, Any]:
+    """Perform an HTTP GET request expecting a JSON object from Flink REST API."""
+    normalized_path = path if path.startswith("/") else f"/{path}"
+    payload = fetch_flink_payload(
+        normalized_path,
+        rest_url,
+        timeout_s=timeout_s,
+        opener=opener,
+    )
     if not isinstance(payload, dict):
         raise FlinkHealthError(f"Flink {normalized_path} response must be a JSON object")
     return payload
