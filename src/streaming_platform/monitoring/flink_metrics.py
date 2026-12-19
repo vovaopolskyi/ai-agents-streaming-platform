@@ -1,8 +1,13 @@
 """Read-only Flink job, checkpoint, and backpressure/busy metric collectors."""
 
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from typing import Any
 
+from streaming_platform.flink.checkpoints import (
+    CheckpointMetricsSnapshot,
+    parse_checkpoint_metrics,
+)
 from streaming_platform.flink.health import FlinkHealthError
 from streaming_platform.flink.recovery import DEFAULT_JOB_NAME, find_target_job
 from streaming_platform.flink.rest_client import FlinkRestClient
@@ -91,4 +96,48 @@ def read_job_health(
         exception_count=exception_count,
         root_exception=root_exception,
         task_status_counts=task_counts,
+    )
+
+
+@dataclass(frozen=True)
+class CheckpointHealthMetrics:
+    """Normalized checkpoint health metrics derived from Flink REST checkpoints data."""
+
+    snapshot: CheckpointMetricsSnapshot
+    checkpoint_age_ms: int | None
+    failure_rate: float
+    has_external_checkpoint: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            **self.snapshot.to_dict(),
+            "checkpoint_age_ms": self.checkpoint_age_ms,
+            "failure_rate": self.failure_rate,
+            "has_external_checkpoint": self.has_external_checkpoint,
+        }
+
+
+def read_checkpoint_health(
+    client: FlinkRestClient,
+    job_id: str,
+    *,
+    now_ms: int | None = None,
+) -> CheckpointHealthMetrics:
+    """Read and normalize checkpoint health metrics for a Flink job."""
+    payload = client.get_job_checkpoints(job_id)
+    snapshot = parse_checkpoint_metrics(job_id, payload)
+    current_ms = int(datetime.now(UTC).timestamp() * 1000) if now_ms is None else now_ms
+
+    age_ms: int | None = None
+    if snapshot.last_completed_timestamp_ms is not None:
+        age_ms = max(0, current_ms - snapshot.last_completed_timestamp_ms)
+
+    terminal_attempts = snapshot.completed + snapshot.failed
+    failure_rate = (snapshot.failed / terminal_attempts) if terminal_attempts > 0 else 0.0
+
+    return CheckpointHealthMetrics(
+        snapshot=snapshot,
+        checkpoint_age_ms=age_ms,
+        failure_rate=round(failure_rate, 6),
+        has_external_checkpoint=bool(snapshot.latest_external_path),
     )

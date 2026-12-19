@@ -6,7 +6,7 @@ import pytest
 
 from streaming_platform.flink.health import FlinkHealthError
 from streaming_platform.flink.rest_client import FlinkRestClient
-from streaming_platform.monitoring.flink_metrics import read_job_health
+from streaming_platform.monitoring.flink_metrics import read_checkpoint_health, read_job_health
 
 
 class _FakeResponse:
@@ -114,3 +114,41 @@ def test_read_job_health_raises_when_no_matching_job():
 
     with pytest.raises(FlinkHealthError, match="No Flink jobs"):
         read_job_health(client)
+
+
+def test_read_checkpoint_health_computes_age_and_failure_rate():
+    opener = _mock_opener(
+        {
+            "/jobs/job-1/checkpoints": {
+                "counts": {
+                    "total": 5,
+                    "completed": 3,
+                    "failed": 1,
+                    "in_progress": 1,
+                    "restored": 0,
+                },
+                "summary": {
+                    "end_to_end_duration": {"avg": 110.0, "max": 210, "p95": 195.0},
+                    "state_size": {"avg": 4096.0, "max": 4096},
+                },
+                "latest": {
+                    "completed": {
+                        "id": 3,
+                        "end_to_end_duration": 100,
+                        "state_size": 4096,
+                        "latest_ack_timestamp": 1_000_000,
+                        "external_path": "file:/opt/flink/checkpoints/checkpoints/job-1/chk-3",
+                    }
+                },
+                "history": [{"id": 4, "status": "FAILED"}, {"id": 3, "status": "COMPLETED"}],
+            }
+        }
+    )
+    client = FlinkRestClient("http://127.0.0.1:8081", opener=opener)
+
+    health = read_checkpoint_health(client, "job-1", now_ms=1_015_000)
+
+    assert health.checkpoint_age_ms == 15_000
+    assert health.failure_rate == 0.25
+    assert health.has_external_checkpoint is True
+    assert health.snapshot.consecutive_failures == 1
