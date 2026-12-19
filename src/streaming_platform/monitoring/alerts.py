@@ -1,15 +1,28 @@
 """Deterministic rule-based pipeline alerts and deduplication."""
 
+import argparse
+import json
+import sys
+import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
 from streaming_platform.flink.checkpoints import (
     CheckpointAlertThresholds,
     evaluate_checkpoint_alert,
 )
-from streaming_platform.monitoring.snapshot import PipelineMetricsSnapshot
+from streaming_platform.flink.health import FlinkHealthError
+from streaming_platform.monitoring.kafka_lag import (
+    DEFAULT_LAG_GROUP_ID,
+    DEFAULT_LAG_TOPIC,
+    KafkaLagError,
+)
+from streaming_platform.monitoring.snapshot import PipelineMetricsSnapshot, collect_metrics_snapshot
 
 VALID_SEVERITIES = ("info", "warning", "critical")
+_SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 
 
 @dataclass(frozen=True)
@@ -291,3 +304,143 @@ def evaluate_all_alerts(
         *evaluate_checkpoint_alerts(snapshot, thresholds=thresholds),
         *evaluate_latency_alerts(snapshot, thresholds=thresholds),
     ]
+
+
+class AlertDeduplicator:
+    """Suppress repeated alerts within a cooldown window unless severity escalates."""
+
+    def __init__(self, *, cooldown_s: float = 300.0, state_path: Path | None = None) -> None:
+        if cooldown_s < 0:
+            raise ValueError("cooldown_s must be >= 0")
+        self.cooldown_s = cooldown_s
+        self.state_path = state_path
+        self._active: dict[str, tuple[float, str]] = {}
+        if state_path is not None and state_path.is_file():
+            self._load_state(state_path)
+
+    def _load_state(self, path: Path) -> None:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(raw, dict):
+            return
+        for key, value in raw.items():
+            if (
+                isinstance(key, str)
+                and isinstance(value, dict)
+                and isinstance(value.get("emitted_at"), (int, float))
+                and not isinstance(value.get("emitted_at"), bool)
+                and value.get("severity") in _SEVERITY_RANK
+            ):
+                self._active[key] = (float(value["emitted_at"]), str(value["severity"]))
+
+    def _save_state(self) -> None:
+        if self.state_path is None:
+            return
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        serialized = {
+            key: {"emitted_at": ts, "severity": sev} for key, (ts, sev) in self._active.items()
+        }
+        self.state_path.write_text(json.dumps(serialized, indent=2), encoding="utf-8")
+
+    def filter_alerts(
+        self,
+        alerts: Sequence[AlertEvent],
+        *,
+        now_s: float | None = None,
+    ) -> tuple[list[AlertEvent], list[AlertEvent]]:
+        """Partition alerts into (emitted, suppressed) and clear resolved keys."""
+        current_s = time.time() if now_s is None else now_s
+        current_keys = {alert.dedupe_key for alert in alerts}
+
+        # Drop resolved keys so a subsequent recurrence fires immediately.
+        for resolved_key in list(self._active):
+            if resolved_key not in current_keys:
+                del self._active[resolved_key]
+
+        emitted: list[AlertEvent] = []
+        suppressed: list[AlertEvent] = []
+
+        for alert in alerts:
+            prev = self._active.get(alert.dedupe_key)
+            if prev is None:
+                emitted.append(alert)
+                self._active[alert.dedupe_key] = (current_s, alert.severity)
+                continue
+
+            prev_ts, prev_severity = prev
+            cooldown_expired = (current_s - prev_ts) >= self.cooldown_s
+            escalated = _SEVERITY_RANK[alert.severity] > _SEVERITY_RANK[prev_severity]
+            if cooldown_expired or escalated:
+                emitted.append(alert)
+                self._active[alert.dedupe_key] = (current_s, alert.severity)
+            else:
+                suppressed.append(alert)
+
+        self._save_state()
+        return emitted, suppressed
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Evaluate pipeline alerts with deduplication")
+    parser.add_argument("--rest-url", default=None, help="Base Flink REST URL")
+    parser.add_argument("--job-id", default=None, help="Explicit Flink job ID")
+    parser.add_argument("--bootstrap-servers", default=None, help="Kafka bootstrap servers")
+    parser.add_argument("--topic", default=DEFAULT_LAG_TOPIC, help="Kafka topic")
+    parser.add_argument("--group-id", default=DEFAULT_LAG_GROUP_ID, help="Kafka consumer group ID")
+    parser.add_argument("--skip-kafka", action="store_true", help="Evaluate Flink rules only")
+    parser.add_argument("--cooldown-s", type=float, default=300.0, help="Alert dedupe window (s)")
+    parser.add_argument("--state-file", type=Path, default=None, help="Optional dedupe state JSON")
+    parser.add_argument("--warning-lag", type=int, default=500, help="Warning Kafka lag threshold")
+    parser.add_argument("--critical-lag", type=int, default=5_000, help="Critical lag threshold")
+    parser.add_argument(
+        "--fail-on-alert",
+        action="store_true",
+        help="Exit non-zero when one or more non-suppressed alerts fire",
+    )
+    parser.add_argument("--timeout", type=float, default=5.0, help="Network timeout in seconds")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        thresholds = AlertRuleThresholds(
+            warning_lag_records=args.warning_lag,
+            critical_lag_records=args.critical_lag,
+            dedupe_window_s=args.cooldown_s,
+        )
+        snapshot = collect_metrics_snapshot(
+            rest_url=args.rest_url,
+            job_id=args.job_id,
+            bootstrap_servers=args.bootstrap_servers,
+            topic=args.topic,
+            group_id=args.group_id,
+            skip_kafka=args.skip_kafka,
+            timeout_s=args.timeout,
+        )
+        raw_alerts = evaluate_all_alerts(snapshot, thresholds=thresholds)
+        deduplicator = AlertDeduplicator(cooldown_s=args.cooldown_s, state_path=args.state_file)
+        emitted, suppressed = deduplicator.filter_alerts(raw_alerts)
+    except (FlinkHealthError, KafkaLagError, ValueError, OSError) as exc:
+        print(json.dumps({"status": "error", "error": str(exc)}), file=sys.stderr)
+        return 1
+
+    output = {
+        "status": "alert" if emitted else "ok",
+        "observed_at_utc": snapshot.captured_at_utc,
+        "emitted_count": len(emitted),
+        "suppressed_count": len(suppressed),
+        "emitted": [alert.to_dict() for alert in emitted],
+        "suppressed": [alert.to_dict() for alert in suppressed],
+    }
+    print(json.dumps(output))
+    if args.fail_on_alert and emitted:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,8 +1,12 @@
+import json
+
 import pytest
 
 from streaming_platform.flink.checkpoints import CheckpointMetricsSnapshot
 from streaming_platform.flink.health import FlinkClusterOverview
+from streaming_platform.monitoring import alerts as alerts_mod
 from streaming_platform.monitoring.alerts import (
+    AlertDeduplicator,
     AlertRuleThresholds,
     evaluate_all_alerts,
     evaluate_checkpoint_alerts,
@@ -165,3 +169,43 @@ def test_evaluate_job_health_alerts_detects_failed_restarting_and_exception_burs
 
     burst = evaluate_all_alerts(_make_snapshot(exception_count=4))
     assert [(a.rule_id, a.severity) for a in burst] == [("job.exception_burst", "warning")]
+
+
+def test_alert_deduplicator_suppresses_repeats_escalates_and_persists(tmp_path):
+    state_file = tmp_path / "alert_state.json"
+    deduper = AlertDeduplicator(cooldown_s=300.0, state_path=state_file)
+
+    warn_alerts = evaluate_latency_alerts(_make_snapshot(lag=600))
+    emitted, suppressed = deduper.filter_alerts(warn_alerts, now_s=1000.0)
+    assert len(emitted) == 1 and suppressed == []
+
+    # Same severity inside cooldown is suppressed (reloaded from persisted state).
+    reloaded = AlertDeduplicator(cooldown_s=300.0, state_path=state_file)
+    emitted_2, suppressed_2 = reloaded.filter_alerts(warn_alerts, now_s=1100.0)
+    assert emitted_2 == [] and len(suppressed_2) == 1
+
+    # Severity escalation bypasses cooldown immediately.
+    crit_alerts = evaluate_latency_alerts(_make_snapshot(lag=6_000))
+    emitted_3, suppressed_3 = reloaded.filter_alerts(crit_alerts, now_s=1120.0)
+    assert len(emitted_3) == 1 and suppressed_3 == []
+
+    # Resolution clears active key so returning later fires again immediately.
+    reloaded.filter_alerts([], now_s=1130.0)
+    emitted_4, _ = reloaded.filter_alerts(warn_alerts, now_s=1140.0)
+    assert len(emitted_4) == 1
+
+
+def test_alerts_cli_supports_fail_on_alert_and_stdout_json(monkeypatch, capsys):
+    monkeypatch.setattr(
+        alerts_mod,
+        "collect_metrics_snapshot",
+        lambda **kwargs: _make_snapshot(lag=600),
+    )
+
+    code = alerts_mod.main(["--skip-kafka", "--fail-on-alert"])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == 1
+    assert payload["status"] == "alert"
+    assert payload["emitted_count"] == 1
+    assert payload["emitted"][0]["rule_id"] == "latency.kafka_lag"
