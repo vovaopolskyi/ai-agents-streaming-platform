@@ -198,3 +198,96 @@ def evaluate_checkpoint_alerts(
             observed_at_utc=snapshot.captured_at_utc,
         )
     ]
+
+
+def evaluate_job_health_alerts(
+    snapshot: PipelineMetricsSnapshot,
+    thresholds: AlertRuleThresholds | None = None,
+) -> list[AlertEvent]:
+    """Evaluate failed, restarting, missing-TaskManager, and exception-burst rules."""
+    cfg = AlertRuleThresholds() if thresholds is None else thresholds
+    job = snapshot.job_health
+    cluster = snapshot.cluster
+    alerts: list[AlertEvent] = []
+
+    if job.state in {"FAILED", "FAILING"} or cluster.jobs_failed > 0:
+        alerts.append(
+            AlertEvent(
+                rule_id="job.failed",
+                dedupe_key=f"job.failed:{job.job_id}",
+                severity="critical",
+                title="Flink job failed",
+                message=(
+                    f"Job {job.job_name} ({job.job_id}) state={job.state}, "
+                    f"cluster jobs_failed={cluster.jobs_failed}"
+                    + (f": {job.root_exception}" if job.root_exception else "")
+                ),
+                evidence={
+                    "job_id": job.job_id,
+                    "job_name": job.job_name,
+                    "state": job.state,
+                    "cluster_jobs_failed": cluster.jobs_failed,
+                    "root_exception": job.root_exception,
+                },
+                observed_at_utc=snapshot.captured_at_utc,
+            )
+        )
+    elif job.state in {"RESTARTING", "CANCELED", "CANCELING"}:
+        alerts.append(
+            AlertEvent(
+                rule_id="job.unhealthy_state",
+                dedupe_key=f"job.unhealthy_state:{job.job_id}",
+                severity="warning",
+                title="Flink job is not in RUNNING state",
+                message=f"Job {job.job_name} ({job.job_id}) entered state={job.state}",
+                evidence={"job_id": job.job_id, "job_name": job.job_name, "state": job.state},
+                observed_at_utc=snapshot.captured_at_utc,
+            )
+        )
+
+    if cluster.taskmanagers < 1:
+        alerts.append(
+            AlertEvent(
+                rule_id="cluster.no_taskmanagers",
+                dedupe_key="cluster.no_taskmanagers",
+                severity="critical",
+                title="No Flink TaskManagers registered",
+                message="Flink cluster reports 0 registered TaskManagers",
+                evidence={"taskmanagers": cluster.taskmanagers, "slots_total": cluster.slots_total},
+                observed_at_utc=snapshot.captured_at_utc,
+            )
+        )
+
+    if job.state == "RUNNING" and job.exception_count >= cfg.max_exception_count:
+        alerts.append(
+            AlertEvent(
+                rule_id="job.exception_burst",
+                dedupe_key=f"job.exception_burst:{job.job_id}",
+                severity="warning",
+                title="Repeated Flink job exceptions",
+                message=(
+                    f"Job {job.job_id} recorded {job.exception_count} exceptions "
+                    f"(threshold {cfg.max_exception_count})"
+                ),
+                evidence={
+                    "job_id": job.job_id,
+                    "exception_count": job.exception_count,
+                    "root_exception": job.root_exception,
+                },
+                observed_at_utc=snapshot.captured_at_utc,
+            )
+        )
+
+    return alerts
+
+
+def evaluate_all_alerts(
+    snapshot: PipelineMetricsSnapshot,
+    thresholds: AlertRuleThresholds | None = None,
+) -> list[AlertEvent]:
+    """Evaluate all latency, checkpoint, and job-health alert rules."""
+    return [
+        *evaluate_job_health_alerts(snapshot, thresholds=thresholds),
+        *evaluate_checkpoint_alerts(snapshot, thresholds=thresholds),
+        *evaluate_latency_alerts(snapshot, thresholds=thresholds),
+    ]

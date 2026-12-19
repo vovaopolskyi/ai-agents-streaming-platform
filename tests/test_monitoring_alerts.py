@@ -4,7 +4,9 @@ from streaming_platform.flink.checkpoints import CheckpointMetricsSnapshot
 from streaming_platform.flink.health import FlinkClusterOverview
 from streaming_platform.monitoring.alerts import (
     AlertRuleThresholds,
+    evaluate_all_alerts,
     evaluate_checkpoint_alerts,
+    evaluate_job_health_alerts,
     evaluate_latency_alerts,
 )
 from streaming_platform.monitoring.flink_metrics import (
@@ -140,3 +142,26 @@ def test_evaluate_checkpoint_alerts_bridges_checkpoint_evaluator():
     assert alerts[0].rule_id == "checkpoint.health"
     assert alerts[0].severity == "critical"
     assert "Consecutive checkpoint failures" in alerts[0].message
+
+
+def test_evaluate_job_health_alerts_detects_failed_restarting_and_exception_burst():
+    assert evaluate_job_health_alerts(_make_snapshot()) == []
+
+    failed = evaluate_job_health_alerts(
+        _make_snapshot(
+            job_state="FAILED",
+            jobs_failed=1,
+            taskmanagers=0,
+            root_exception="org.apache.kafka.common.errors.TimeoutException",
+        )
+    )
+    assert [(a.rule_id, a.severity) for a in failed] == [
+        ("job.failed", "critical"),
+        ("cluster.no_taskmanagers", "critical"),
+    ]
+
+    restarting = evaluate_job_health_alerts(_make_snapshot(job_state="RESTARTING"))
+    assert [(a.rule_id, a.severity) for a in restarting] == [("job.unhealthy_state", "warning")]
+
+    burst = evaluate_all_alerts(_make_snapshot(exception_count=4))
+    assert [(a.rule_id, a.severity) for a in burst] == [("job.exception_burst", "warning")]
