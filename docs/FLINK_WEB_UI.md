@@ -11,7 +11,7 @@ When the local Docker Compose stack is running, the Flink JobManager Web UI and 
 .\.venv\Scripts\python.exe -m streaming_platform.dev flink-submit
 ```
 
-`flink-submit` is idempotent: if `streaming-platform-initial-job` is already `RUNNING`, repeated runs skip duplicate submission unless `FLINK_REPLACE_RUNNING=1` is set inside the container.
+`flink-submit` is idempotent: if `FLINK_JOB_NAME` (default `streaming-platform-initial-job`) is already `RUNNING`, repeated runs skip duplicate submission unless `FLINK_REPLACE_RUNNING=1` is set inside the container. Set a distinct `FLINK_JOB_NAME` when running additional jobs (such as `08_s3_raw_landing.sql` or `05_invalid_events_dlq.sql`) alongside the default job.
 
 Then open **http://127.0.0.1:8081** in your browser.
 
@@ -28,5 +28,6 @@ Then open **http://127.0.0.1:8081** in your browser.
      ```text
      events-raw> +I[11111111-1111-4111-8111-111111111111, purchase, 42, 199, null, null, null, 2026-12-01T10:15:30+00:00, 1.0]
      ```
-4. **Checkpoints (Upcoming):**
-   - Checkpointing and recovery configuration are planned for subsequent stages; currently the initial job verifies end-to-end streaming connectivity only.
+4. **Checkpoints & Recovery:**
+   - Periodic `10 s` `EXACTLY_ONCE` checkpoints (`RETAIN_ON_CANCELLATION`) are stored on the shared `flink_checkpoints` volume (`/opt/flink/checkpoints/checkpoints`) and visible under the job's **Checkpoints** tab (`/jobs/<jid>/checkpoints`).
+   - Use `python -m streaming_platform.dev flink-recovery` to inspect retained externalized checkpoints or restore a job with `--action restore --sql-files ... --confirm-restore`.

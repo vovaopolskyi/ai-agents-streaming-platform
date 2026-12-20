@@ -1,4 +1,4 @@
-# Kafka and Flink Local Startup Troubleshooting
+# Kafka, Flink, and MinIO Local Startup Troubleshooting
 
 Common issues when starting or resetting the local Docker Compose stack in `docker-compose.yml`.
 
@@ -19,13 +19,13 @@ Common issues when starting or resetting the local Docker Compose stack in `dock
 - Launch Docker Desktop and wait until it reports **Engine running**.
 - Run commands via `.\.venv\Scripts\python.exe -m streaming_platform.dev <cmd>`, which locates `docker.exe` and prepends its directory to `PATH` automatically.
 
-## 3. Ports `9092` (Kafka) or `8081` (Flink REST) already in use
+## 3. Ports `9092` (Kafka), `8081` (Flink REST), or `9000`/`9001` (MinIO) already in use
 
-**Symptom:** `Bind for 127.0.0.1:9092 failed` or `Bind for 127.0.0.1:8081 failed: port is already allocated`.
+**Symptom:** `Bind for 127.0.0.1:9092 failed`, `127.0.0.1:8081`, or `127.0.0.1:9000` failed: port is already allocated.
 
 **Fix:**
-- Check active listeners (`netstat -ano | findstr "9092 8081"` on Windows, or `ss -tulpn | grep -E "9092|8081"` on Linux).
-- Stop existing stack containers with `python -m streaming_platform.dev down`, or override `KAFKA_PORT` / `FLINK_REST_PORT` in your environment.
+- Check active listeners (`netstat -ano | findstr "9092 8081 9000 9001"` on Windows, or `ss -tulpn | grep -E "9092|8081|9000|9001"` on Linux).
+- Stop existing stack containers with `python -m streaming_platform.dev down`, or override `KAFKA_PORT` / `FLINK_REST_PORT` / `MINIO_PORT` / `MINIO_CONSOLE_PORT` in `.env` or your environment.
 
 ## 4. `kafka-init` fails or `topics-init` returns an error
 
@@ -60,3 +60,11 @@ Common issues when starting or resetting the local Docker Compose stack in `dock
 
 **Fix:**
 - `docker-compose.yml` caps `jobmanager.memory.process.size: 1024m` and `taskmanager.memory.process.size: 1024m`. Ensure Docker Desktop / WSL 2 has at least 4 GB of RAM allocated.
+
+## 8. MinIO bucket missing or Flink checkpoint permission errors
+
+**Symptom:** Flink `08_s3_raw_landing.sql` fails with `NoSuchBucket`, or checkpoints fail with `Permission denied` on `/opt/flink/checkpoints`.
+
+**Fix:**
+- Re-run bucket initialization via `python -m streaming_platform.dev buckets-init` (checks `minio-init` using `S3_BUCKET`).
+- Rebuild the custom Flink image (`docker compose build flink-jobmanager`) and recreate volumes (`python -m streaming_platform.dev clean` followed by `up`) so `/opt/flink/checkpoints` inherits `flink:flink` ownership from `infra/flink/Dockerfile`.
