@@ -13,7 +13,7 @@ from streaming_platform.flink.checkpoints import (
     CheckpointAlertThresholds,
     evaluate_checkpoint_alert,
 )
-from streaming_platform.flink.health import FlinkHealthError
+from streaming_platform.flink.health import DEFAULT_FLINK_JOB_NAME, FlinkHealthError
 from streaming_platform.monitoring.kafka_lag import (
     DEFAULT_LAG_GROUP_ID,
     DEFAULT_LAG_TOPIC,
@@ -196,7 +196,12 @@ def evaluate_checkpoint_alerts(
     ):
         now_ms = chk.last_completed_timestamp_ms + snapshot.checkpoints.checkpoint_age_ms
 
-    evaluation = evaluate_checkpoint_alert(chk, thresholds=cfg.checkpoint, now_ms=now_ms)
+    evaluation = evaluate_checkpoint_alert(
+        chk,
+        thresholds=cfg.checkpoint,
+        now_ms=now_ms,
+        job_duration_ms=snapshot.job_health.duration_ms,
+    )
     if not evaluation.triggered:
         return []
 
@@ -223,7 +228,7 @@ def evaluate_job_health_alerts(
     cluster = snapshot.cluster
     alerts: list[AlertEvent] = []
 
-    if job.state in {"FAILED", "FAILING"} or cluster.jobs_failed > 0:
+    if job.state in {"FAILED", "FAILING"}:
         alerts.append(
             AlertEvent(
                 rule_id="job.failed",
@@ -231,8 +236,7 @@ def evaluate_job_health_alerts(
                 severity="critical",
                 title="Flink job failed",
                 message=(
-                    f"Job {job.job_name} ({job.job_id}) state={job.state}, "
-                    f"cluster jobs_failed={cluster.jobs_failed}"
+                    f"Job {job.job_name} ({job.job_id}) state={job.state}"
                     + (f": {job.root_exception}" if job.root_exception else "")
                 ),
                 evidence={
@@ -245,7 +249,7 @@ def evaluate_job_health_alerts(
                 observed_at_utc=snapshot.captured_at_utc,
             )
         )
-    elif job.state in {"RESTARTING", "CANCELED", "CANCELING"}:
+    elif job.state != "RUNNING":
         alerts.append(
             AlertEvent(
                 rule_id="job.unhealthy_state",
@@ -254,6 +258,26 @@ def evaluate_job_health_alerts(
                 title="Flink job is not in RUNNING state",
                 message=f"Job {job.job_name} ({job.job_id}) entered state={job.state}",
                 evidence={"job_id": job.job_id, "job_name": job.job_name, "state": job.state},
+                observed_at_utc=snapshot.captured_at_utc,
+            )
+        )
+
+    if cluster.jobs_failed > 0 and job.state not in {"FAILED", "FAILING"}:
+        alerts.append(
+            AlertEvent(
+                rule_id="cluster.historical_failed_jobs",
+                dedupe_key="cluster.historical_failed_jobs",
+                severity="warning",
+                title="Flink cluster reports historical failed job(s)",
+                message=(
+                    f"Flink cluster reports {cluster.jobs_failed} failed job(s) in history "
+                    f"(active job {job.job_id} state={job.state})"
+                ),
+                evidence={
+                    "cluster_jobs_failed": cluster.jobs_failed,
+                    "active_job_id": job.job_id,
+                    "active_job_state": job.state,
+                },
                 observed_at_utc=snapshot.captured_at_utc,
             )
         )
@@ -321,19 +345,20 @@ class AlertDeduplicator:
     def _load_state(self, path: Path) -> None:
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Corrupted alert deduplication state file {path}: {exc.msg}") from exc
         if not isinstance(raw, dict):
-            return
+            raise ValueError(f"Alert deduplication state file {path} must contain a JSON object")
         for key, value in raw.items():
             if (
-                isinstance(key, str)
-                and isinstance(value, dict)
-                and isinstance(value.get("emitted_at"), (int, float))
-                and not isinstance(value.get("emitted_at"), bool)
-                and value.get("severity") in _SEVERITY_RANK
+                not isinstance(key, str)
+                or not isinstance(value, dict)
+                or not isinstance(value.get("emitted_at"), (int, float))
+                or isinstance(value.get("emitted_at"), bool)
+                or value.get("severity") not in _SEVERITY_RANK
             ):
-                self._active[key] = (float(value["emitted_at"]), str(value["severity"]))
+                raise ValueError(f"Invalid alert deduplication entry {key!r} in state file {path}")
+            self._active[key] = (float(value["emitted_at"]), str(value["severity"]))
 
     def _save_state(self) -> None:
         if self.state_path is None:
@@ -386,6 +411,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Evaluate pipeline alerts with deduplication")
     parser.add_argument("--rest-url", default=None, help="Base Flink REST URL")
     parser.add_argument("--job-id", default=None, help="Explicit Flink job ID")
+    parser.add_argument("--job-name", default=DEFAULT_FLINK_JOB_NAME, help="Target Flink job name")
     parser.add_argument("--bootstrap-servers", default=None, help="Kafka bootstrap servers")
     parser.add_argument("--topic", default=DEFAULT_LAG_TOPIC, help="Kafka topic")
     parser.add_argument("--group-id", default=DEFAULT_LAG_GROUP_ID, help="Kafka consumer group ID")
@@ -394,6 +420,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state-file", type=Path, default=None, help="Optional dedupe state JSON")
     parser.add_argument("--warning-lag", type=int, default=500, help="Warning Kafka lag threshold")
     parser.add_argument("--critical-lag", type=int, default=5_000, help="Critical lag threshold")
+    parser.add_argument("--max-consecutive-failures", type=int, default=2)
+    parser.add_argument("--max-duration-ms", type=int, default=30_000)
+    parser.add_argument("--max-stale-ms", type=int, default=60_000)
     parser.add_argument(
         "--fail-on-alert",
         action="store_true",
@@ -410,11 +439,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         thresholds = AlertRuleThresholds(
             warning_lag_records=args.warning_lag,
             critical_lag_records=args.critical_lag,
+            checkpoint=CheckpointAlertThresholds(
+                max_consecutive_failures=args.max_consecutive_failures,
+                max_duration_ms=args.max_duration_ms,
+                max_stale_ms=args.max_stale_ms,
+            ),
             dedupe_window_s=args.cooldown_s,
         )
         snapshot = collect_metrics_snapshot(
             rest_url=args.rest_url,
             job_id=args.job_id,
+            job_name=args.job_name,
             bootstrap_servers=args.bootstrap_servers,
             topic=args.topic,
             group_id=args.group_id,
