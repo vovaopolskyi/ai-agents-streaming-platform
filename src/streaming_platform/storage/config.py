@@ -16,6 +16,7 @@ TEST_ONLY_S3_ACCESS_KEY = "minioadmin"
 TEST_ONLY_S3_SECRET_KEY = "minioadmin"
 
 _BUCKET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+_REGION_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
 
 def _parse_bool(raw: str, *, field_name: str) -> bool:
@@ -53,8 +54,8 @@ class S3Config:
         object.__setattr__(self, "bucket", cleaned_bucket)
 
         cleaned_region = self.region.strip()
-        if not cleaned_region:
-            raise ValueError("S3 region must not be empty")
+        if not _REGION_RE.match(cleaned_region):
+            raise ValueError(f"Invalid S3 region name: {self.region!r}")
         object.__setattr__(self, "region", cleaned_region)
 
         if not self.access_key.strip():

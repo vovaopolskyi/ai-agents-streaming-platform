@@ -104,3 +104,15 @@ def test_ensure_bucket_sends_location_constraint_outside_us_east_1():
     assert client.ensure_bucket() is True
     assert recorded[1].get_method() == "PUT"
     assert b"<LocationConstraint>eu-central-1</LocationConstraint>" in (recorded[1].data or b"")
+
+
+def test_s3_client_rejects_empty_or_root_object_keys():
+    client = S3Client(S3Config(), opener=lambda *args, **kwargs: AssertionError("should not call"))
+
+    for bad_key in ("", "   ", "/", "///"):
+        with pytest.raises(ValueError, match="object key must not be empty"):
+            client.put_object(bad_key, b"data")
+        with pytest.raises(ValueError, match="object key must not be empty"):
+            client.get_object(bad_key)
+        with pytest.raises(ValueError, match="object key must not be empty"):
+            client.delete_object(bad_key)

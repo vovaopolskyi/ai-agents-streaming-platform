@@ -43,6 +43,13 @@ def _sign_v4_key(secret_key: str, date_stamp: str, region: str, service: str = "
     return _hmac_sha256(k_service, "aws4_request")
 
 
+def _require_object_key(key: str) -> str:
+    cleaned = key.strip().lstrip("/")
+    if not cleaned:
+        raise ValueError("S3 object key must not be empty")
+    return cleaned
+
+
 def _encode_s3_path(path: str) -> str:
     return quote(path, safe="/-_.~")
 
@@ -252,19 +259,22 @@ class S3Client:
         content_type: str = "application/octet-stream",
     ) -> str | None:
         """Upload bytes or UTF-8 string content to an object key and return its ETag."""
+        valid_key = _require_object_key(key)
         payload = data.encode("utf-8") if isinstance(data, str) else data
-        _, headers, _ = self._request("PUT", key=key, body=payload, content_type=content_type)
+        _, headers, _ = self._request("PUT", key=valid_key, body=payload, content_type=content_type)
         etag = headers.get("etag")
         return etag.strip('"') if etag else None
 
     def get_object(self, key: str) -> bytes:
         """Download object bytes from the given key."""
-        _, _, body = self._request("GET", key=key)
+        valid_key = _require_object_key(key)
+        _, _, body = self._request("GET", key=valid_key)
         return body
 
     def delete_object(self, key: str) -> None:
         """Delete an object from the bucket."""
-        self._request("DELETE", key=key)
+        valid_key = _require_object_key(key)
+        self._request("DELETE", key=valid_key)
 
     def list_objects(self, *, prefix: str = "") -> list[S3ObjectSummary]:
         """List all objects under an optional prefix using ListObjectsV2 pagination."""
