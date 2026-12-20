@@ -42,6 +42,8 @@ def test_flink_s3_plugin_and_sink_sql_are_configured():
     assert "flink-s3-fs-hadoop-*.jar /opt/flink/plugins/s3-fs-hadoop/" in dockerfile
     assert compose.count("s3.endpoint: http://minio:9000") == 2
     assert compose.count("s3.path.style.access: true") == 2
+    assert compose.count("condition: service_completed_successfully") == 2
+    assert 'S3_BUCKET: "${S3_BUCKET:-streaming-events}"' in compose
     assert "'connector' = 'filesystem'" in sink_sql
     assert "'path' = 's3a://streaming-events/raw'" in sink_sql
     assert "'format' = 'json'" in sink_sql

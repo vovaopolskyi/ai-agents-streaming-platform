@@ -120,13 +120,14 @@ def isolated_compose_stack(
         up = stack.run_compose(*up_args, timeout=up_timeout_s)
         assert up.returncode == 0, up.stderr
 
-        if not services or "kafka-init" in services:
-            init_res = stack.run_compose("run", "--rm", "kafka-init", timeout=60.0)
-            assert init_res.returncode == 0, init_res.stderr + init_res.stdout
+        if "flink-jobmanager" not in long_lived_services:
+            if not services or "kafka-init" in services:
+                init_res = stack.run_compose("run", "--rm", "kafka-init", timeout=60.0)
+                assert init_res.returncode == 0, init_res.stderr + init_res.stdout
 
-        if "minio-init" in services:
-            minio_init_res = stack.run_compose("run", "--rm", "minio-init", timeout=60.0)
-            assert minio_init_res.returncode == 0, minio_init_res.stderr + minio_init_res.stdout
+            if "minio-init" in services:
+                minio_init_res = stack.run_compose("run", "--rm", "minio-init", timeout=60.0)
+                assert minio_init_res.returncode == 0, minio_init_res.stderr + minio_init_res.stdout
 
         yield stack
     finally:
