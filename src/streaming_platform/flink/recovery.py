@@ -17,12 +17,14 @@ from streaming_platform.flink.checkpoints import (
     fetch_checkpoint_metrics,
 )
 from streaming_platform.flink.health import (
+    DEFAULT_FLINK_JOB_NAME,
     FlinkHealthError,
     fetch_flink_json,
+    find_target_job,
     resolve_flink_rest_url,
 )
 
-DEFAULT_JOB_NAME = "streaming-platform-initial-job"
+DEFAULT_JOB_NAME = DEFAULT_FLINK_JOB_NAME
 DEFAULT_SQL_FILES = (
     "/opt/flink/sql/00_bootstrap.sql",
     "/opt/flink/sql/01_kafka_source.sql",
@@ -35,39 +37,20 @@ def _validate_savepoint_path(path: str) -> str:
     cleaned = path.strip()
     if not cleaned:
         raise FlinkHealthError("Restore savepoint/checkpoint path must not be empty")
-    if any(ch in cleaned for ch in ("'", ";", "\n", "\r")) or any(ch.isspace() for ch in cleaned):
+    if (
+        cleaned.startswith("<")
+        or any(ch in cleaned for ch in ("'", ";", "\n", "\r"))
+        or any(ch.isspace() for ch in cleaned)
+    ):
         raise FlinkHealthError(f"Unsafe or malformed restore path: {cleaned!r}")
     return cleaned
 
 
-def find_target_job(
-    jobs_overview: dict[str, Any],
-    *,
-    job_id: str | None = None,
-    job_name: str | None = None,
-) -> dict[str, Any]:
-    """Select the matching job entry from /jobs/overview."""
-    jobs = jobs_overview.get("jobs")
-    if not isinstance(jobs, list) or not jobs:
-        raise FlinkHealthError("No Flink jobs found in /jobs/overview")
-
-    if job_id is not None:
-        for job in jobs:
-            if isinstance(job, dict) and job.get("jid") == job_id:
-                return job
-        raise FlinkHealthError(f"Flink job {job_id!r} not found in /jobs/overview")
-
-    target_name = job_name or DEFAULT_JOB_NAME
-    matches = [job for job in jobs if isinstance(job, dict) and job.get("name") == target_name]
-    if not matches:
-        raise FlinkHealthError(f"No Flink job named {target_name!r} found in /jobs/overview")
-
-    # Prefer RUNNING/RESTARTING jobs first, otherwise fall back to the most recent job entry.
-    for preferred_state in ("RUNNING", "RESTARTING", "FAILING", "CANCELED", "FAILED"):
-        for job in matches:
-            if job.get("state") == preferred_state:
-                return job
-    return matches[0]
+def _validate_job_name(job_name: str) -> str:
+    cleaned = job_name.strip()
+    if not cleaned or any(ch in cleaned for ch in ("'", ";", "\n", "\r")):
+        raise FlinkHealthError(f"Unsafe or empty Flink job name: {job_name!r}")
+    return cleaned
 
 
 def resolve_latest_restore_path(
@@ -90,9 +73,12 @@ def build_restore_command(
     *,
     sql_files: Sequence[str] = DEFAULT_SQL_FILES,
     replace_running: bool = False,
+    job_name: str | None = None,
 ) -> list[str]:
     """Build the docker compose command to resubmit the Flink SQL job from a checkpoint."""
     validated_path = _validate_savepoint_path(savepoint_path)
+    if not sql_files:
+        raise ValueError("sql_files must contain at least one SQL script path")
     docker_exe = find_docker_executable()
     cmd = [
         docker_exe,
@@ -102,6 +88,8 @@ def build_restore_command(
         "-e",
         f"FLINK_SAVEPOINT_PATH={validated_path}",
     ]
+    if job_name is not None:
+        cmd.extend(["-e", f"FLINK_JOB_NAME={_validate_job_name(job_name)}"])
     if replace_running:
         cmd.extend(["-e", "FLINK_REPLACE_RUNNING=1"])
     cmd.extend(["flink-jobmanager", "/bin/sh", "/opt/flink/submit-sql.sh", *sql_files])
@@ -186,6 +174,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Explicit checkpoint/savepoint path for restore (defaults to latest retained)",
     )
     parser.add_argument(
+        "--sql-files",
+        nargs="+",
+        default=None,
+        help="In-container Flink SQL script paths to submit during restore",
+    )
+    parser.add_argument(
         "--replace-running",
         action="store_true",
         help="Cancel an already RUNNING job before restoring",
@@ -253,7 +247,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             restore_path = _validate_savepoint_path(str(chk["latest_external_path"]))
 
-        cmd = build_restore_command(restore_path, replace_running=args.replace_running)
+        cmd = build_restore_command(
+            restore_path,
+            sql_files=args.sql_files or DEFAULT_SQL_FILES,
+            replace_running=args.replace_running,
+            job_name=args.job_name,
+        )
         if args.dry_run:
             print(
                 json.dumps(

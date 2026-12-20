@@ -11,10 +11,45 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 DEFAULT_FLINK_REST_URL = "http://localhost:8081"
+DEFAULT_FLINK_JOB_NAME = "streaming-platform-initial-job"
 
 
 class FlinkHealthError(RuntimeError):
     """Raised when the Flink REST API is unreachable or returns invalid data."""
+
+
+def find_target_job(
+    jobs_overview: dict[str, Any],
+    *,
+    job_id: str | None = None,
+    job_name: str | None = None,
+) -> dict[str, Any]:
+    """Select the newest matching job entry from /jobs/overview."""
+    jobs = jobs_overview.get("jobs")
+    if not isinstance(jobs, list) or not jobs:
+        raise FlinkHealthError("No Flink jobs found in /jobs/overview")
+
+    if job_id is not None:
+        for job in jobs:
+            if isinstance(job, dict) and job.get("jid") == job_id:
+                return job
+        raise FlinkHealthError(f"Flink job {job_id!r} not found in /jobs/overview")
+
+    target_name = job_name or DEFAULT_FLINK_JOB_NAME
+    matches = [job for job in jobs if isinstance(job, dict) and job.get("name") == target_name]
+    if not matches:
+        raise FlinkHealthError(f"No Flink job named {target_name!r} found in /jobs/overview")
+
+    def _start_time(entry: dict[str, Any]) -> int:
+        raw = entry.get("start-time")
+        return raw if isinstance(raw, int) and not isinstance(raw, bool) else -1
+
+    sorted_matches = sorted(matches, key=_start_time, reverse=True)
+    for preferred_state in ("RUNNING", "RESTARTING", "FAILING", "FAILED", "CANCELED"):
+        for job in sorted_matches:
+            if job.get("state") == preferred_state:
+                return job
+    return sorted_matches[0]
 
 
 @dataclass(frozen=True)

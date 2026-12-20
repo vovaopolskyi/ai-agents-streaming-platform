@@ -8,11 +8,13 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from urllib.request import urlopen
 
 from streaming_platform.flink.health import (
     FlinkHealthError,
     fetch_flink_json,
+    find_target_job,
     resolve_flink_rest_url,
 )
 
@@ -172,11 +174,17 @@ def parse_checkpoint_metrics(job_id: str, payload: dict[str, Any]) -> Checkpoint
     if not isinstance(size_summary, dict):
         size_summary = {}
 
-    external_path = (
+    raw_external_path = (
         completed_info.get("external_path")
         if completed_info is not None and isinstance(completed_info.get("external_path"), str)
         else None
     )
+    if raw_external_path is not None:
+        cleaned_ext = raw_external_path.strip()
+        # Flink uses sentinel strings such as "<checkpoint-not-externally-addressable>".
+        external_path = cleaned_ext if cleaned_ext and not cleaned_ext.startswith("<") else None
+    else:
+        external_path = None
 
     return CheckpointMetricsSnapshot(
         job_id=job_id,
@@ -213,15 +221,17 @@ def fetch_checkpoint_metrics(
     opener: Callable[..., Any] = urlopen,
 ) -> CheckpointMetricsSnapshot:
     """Query Flink /jobs/:jobid/checkpoints and return typed metrics."""
-    if not job_id.strip():
+    cleaned_id = job_id.strip()
+    if not cleaned_id:
         raise ValueError("job_id must not be empty")
+    encoded_id = quote(cleaned_id, safe="")
     payload = fetch_flink_json(
-        f"/jobs/{job_id}/checkpoints",
+        f"/jobs/{encoded_id}/checkpoints",
         rest_url,
         timeout_s=timeout_s,
         opener=opener,
     )
-    return parse_checkpoint_metrics(job_id, payload)
+    return parse_checkpoint_metrics(cleaned_id, payload)
 
 
 def capture_job_counts(
@@ -232,17 +242,19 @@ def capture_job_counts(
     opener: Callable[..., Any] = urlopen,
 ) -> JobCountsSnapshot:
     """Capture current Flink vertex record counts and checkpoint counts for a job."""
-    if not job_id.strip():
+    cleaned_id = job_id.strip()
+    if not cleaned_id:
         raise ValueError("job_id must not be empty")
+    encoded_id = quote(cleaned_id, safe="")
 
     job_payload = fetch_flink_json(
-        f"/jobs/{job_id}",
+        f"/jobs/{encoded_id}",
         rest_url,
         timeout_s=timeout_s,
         opener=opener,
     )
     checkpoints = fetch_checkpoint_metrics(
-        job_id,
+        cleaned_id,
         rest_url,
         timeout_s=timeout_s,
         opener=opener,
@@ -310,19 +322,24 @@ def record_checkpoint_timing_metrics(
     output_path: Path | None = None,
     timeout_s: float = 5.0,
     opener: Callable[..., Any] = urlopen,
+    snapshot: CheckpointMetricsSnapshot | None = None,
 ) -> dict[str, Any]:
     """Fetch checkpoint timing metrics and optionally append an NDJSON record."""
     resolved_url = resolve_flink_rest_url(rest_url)
-    snapshot = fetch_checkpoint_metrics(
-        job_id,
-        resolved_url,
-        timeout_s=timeout_s,
-        opener=opener,
+    metrics_snapshot = (
+        snapshot
+        if snapshot is not None
+        else fetch_checkpoint_metrics(
+            job_id,
+            resolved_url,
+            timeout_s=timeout_s,
+            opener=opener,
+        )
     )
     record: dict[str, Any] = {
         "recorded_at_utc": datetime.now(UTC).isoformat(),
         "rest_url": resolved_url,
-        **snapshot.to_dict(),
+        **metrics_snapshot.to_dict(),
     }
     if output_path is not None:
         if output_path.exists() and output_path.is_dir():
@@ -338,6 +355,7 @@ def evaluate_checkpoint_alert(
     *,
     thresholds: CheckpointAlertThresholds | None = None,
     now_ms: int | None = None,
+    job_duration_ms: int | None = None,
 ) -> CheckpointAlertEvaluation:
     """Evaluate deterministic alert conditions for Flink checkpoint failures or stalls."""
     cfg = CheckpointAlertThresholds() if thresholds is None else thresholds
@@ -380,6 +398,16 @@ def evaluate_checkpoint_alert(
             reasons.append(
                 f"No completed checkpoint for {age_ms}ms (threshold {cfg.max_stale_ms}ms)"
             )
+    elif (
+        snapshot.completed == 0
+        and job_duration_ms is not None
+        and job_duration_ms > cfg.max_stale_ms
+    ):
+        age_ms = job_duration_ms
+        _escalate("critical")
+        reasons.append(
+            f"No checkpoint completed after {job_duration_ms}ms (threshold {cfg.max_stale_ms}ms)"
+        )
 
     return CheckpointAlertEvaluation(
         job_id=snapshot.job_id,
@@ -401,6 +429,7 @@ def _resolve_active_job_id(
     rest_url: str | None,
     *,
     job_id: str | None,
+    job_name: str | None = None,
     timeout_s: float,
     opener: Callable[..., Any] = urlopen,
 ) -> str:
@@ -409,20 +438,10 @@ def _resolve_active_job_id(
             raise ValueError("job_id must not be empty")
         return job_id.strip()
     overview = fetch_flink_json("/jobs/overview", rest_url, timeout_s=timeout_s, opener=opener)
-    jobs = overview.get("jobs")
-    if not isinstance(jobs, list) or not jobs:
-        raise FlinkHealthError("No Flink jobs found in /jobs/overview")
-    for state in ("RUNNING", "RESTARTING", "FAILING"):
-        for job in jobs:
-            if (
-                isinstance(job, dict)
-                and job.get("state") == state
-                and isinstance(job.get("jid"), str)
-            ):
-                return job["jid"]
-    first = jobs[0]
-    if isinstance(first, dict) and isinstance(first.get("jid"), str):
-        return first["jid"]
+    target = find_target_job(overview, job_name=job_name)
+    resolved = target.get("jid")
+    if isinstance(resolved, str) and resolved:
+        return resolved
     raise FlinkHealthError("No valid job ID found in /jobs/overview")
 
 
@@ -430,6 +449,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Record Apache Flink checkpoint timing metrics")
     parser.add_argument("--rest-url", default=None, help="Base Flink REST URL")
     parser.add_argument("--job-id", default=None, help="Flink job ID (defaults to active job)")
+    parser.add_argument("--job-name", default=None, help="Target Flink job name")
     parser.add_argument(
         "--output",
         type=Path,
@@ -455,13 +475,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         target_job = _resolve_active_job_id(
             args.rest_url,
             job_id=args.job_id,
+            job_name=args.job_name,
             timeout_s=args.timeout,
         )
+        snapshot = fetch_checkpoint_metrics(target_job, args.rest_url, timeout_s=args.timeout)
         record = record_checkpoint_timing_metrics(
             target_job,
             args.rest_url,
             output_path=args.output,
             timeout_s=args.timeout,
+            snapshot=snapshot,
         )
         if args.check_alert:
             thresholds = CheckpointAlertThresholds(
@@ -469,7 +492,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 max_duration_ms=args.max_duration_ms,
                 max_stale_ms=args.max_stale_ms,
             )
-            snapshot = fetch_checkpoint_metrics(target_job, args.rest_url, timeout_s=args.timeout)
             alert = evaluate_checkpoint_alert(snapshot, thresholds=thresholds)
             print(json.dumps({"status": "ok", "metrics": record, "alert": alert.to_dict()}))
             return 1 if alert.triggered else 0
