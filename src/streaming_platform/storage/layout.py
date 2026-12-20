@@ -74,6 +74,14 @@ def extract_partition_from_key(key: str) -> dict[str, str]:
     return partition
 
 
+def is_ignored_storage_key(key: str) -> bool:
+    """Return True for directory placeholders, _SUCCESS markers, and hidden staging files."""
+    if not key or key.endswith("/"):
+        return True
+    name = key.rsplit("/", 1)[-1]
+    return name == "_SUCCESS" or name.startswith(".")
+
+
 @dataclass(frozen=True)
 class RollingFilePolicy:
     """Validated Flink filesystem sink batching, rolling, and partition-commit policy."""

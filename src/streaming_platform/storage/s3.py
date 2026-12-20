@@ -233,7 +233,15 @@ class S3Client:
         """Create the bucket if missing; return True if newly created, False if existing."""
         if self.bucket_exists():
             return False
-        self._request("PUT")
+        if self.config.region == "us-east-1":
+            self._request("PUT")
+        else:
+            body = (
+                '<CreateBucketConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+                f"<LocationConstraint>{self.config.region}</LocationConstraint>"
+                "</CreateBucketConfiguration>"
+            ).encode()
+            self._request("PUT", body=body, content_type="application/xml")
         return True
 
     def put_object(

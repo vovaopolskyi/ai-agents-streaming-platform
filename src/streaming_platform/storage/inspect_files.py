@@ -10,15 +10,13 @@ from typing import Any
 from urllib.request import urlopen
 
 from streaming_platform.storage.config import S3Config
-from streaming_platform.storage.layout import extract_partition_from_key
+from streaming_platform.storage.layout import (
+    extract_partition_from_key,
+    is_ignored_storage_key,
+)
 from streaming_platform.storage.s3 import S3Client, S3ObjectSummary, S3StorageError
 
 DEFAULT_SMALL_FILE_THRESHOLD_BYTES = 1024 * 1024
-
-
-def _is_flink_marker_or_staging(key: str) -> bool:
-    name = key.rsplit("/", 1)[-1]
-    return name == "_SUCCESS" or name.startswith(".")
 
 
 @dataclass(frozen=True)
@@ -81,7 +79,7 @@ def summarize_landed_objects(
         if name == "_SUCCESS":
             success_markers += 1
             continue
-        if _is_flink_marker_or_staging(obj.key):
+        if is_ignored_storage_key(obj.key):
             continue
         data_objects.append(obj)
 

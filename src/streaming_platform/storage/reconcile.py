@@ -11,7 +11,7 @@ from typing import Any
 from urllib.request import urlopen
 
 from streaming_platform.storage.config import S3Config
-from streaming_platform.storage.inspect_files import _is_flink_marker_or_staging
+from streaming_platform.storage.layout import is_ignored_storage_key
 from streaming_platform.storage.s3 import S3Client, S3StorageError
 
 
@@ -28,6 +28,7 @@ class ReconciliationReport:
     duplicate_ids: tuple[str, ...]
     matched: bool
     inspected_keys: tuple[str, ...] = ()
+    expected_duplicate_ids: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -38,6 +39,7 @@ class ReconciliationReport:
             "missing_ids": list(self.missing_ids),
             "unexpected_ids": list(self.unexpected_ids),
             "duplicate_ids": list(self.duplicate_ids),
+            "expected_duplicate_ids": list(self.expected_duplicate_ids),
             "matched": self.matched,
             "inspected_keys": list(self.inspected_keys),
         }
@@ -78,15 +80,27 @@ def reconcile_event_ids(
     landed_ids: Sequence[str],
     *,
     inspected_keys: Sequence[str] = (),
+    allow_empty: bool = False,
 ) -> ReconciliationReport:
     """Compare expected input event IDs against landed event IDs without ignoring duplicates."""
-    expected_set = set(expected_ids)
+    expected_counts = Counter(expected_ids)
+    expected_set = set(expected_counts)
+    expected_duplicates = tuple(sorted(eid for eid, count in expected_counts.items() if count > 1))
     landed_counts = Counter(landed_ids)
     landed_set = set(landed_counts)
 
     missing = tuple(sorted(expected_set - landed_set))
     unexpected = tuple(sorted(landed_set - expected_set))
     duplicates = tuple(sorted(eid for eid, count in landed_counts.items() if count > 1))
+
+    non_empty_ok = bool(expected_ids) or allow_empty
+    matched = (
+        non_empty_ok
+        and not missing
+        and not unexpected
+        and not duplicates
+        and not expected_duplicates
+    )
 
     return ReconciliationReport(
         expected_count=len(expected_ids),
@@ -96,7 +110,8 @@ def reconcile_event_ids(
         missing_ids=missing,
         unexpected_ids=unexpected,
         duplicate_ids=duplicates,
-        matched=(not missing and not unexpected and not duplicates),
+        expected_duplicate_ids=expected_duplicates,
+        matched=matched,
         inspected_keys=tuple(inspected_keys),
     )
 
@@ -132,9 +147,7 @@ def reconcile_s3_output(
     """List and read landed JSONL objects under prefix and reconcile against expected_ids."""
     client = S3Client(config, timeout_s=timeout_s, opener=opener)
     objects = [
-        obj
-        for obj in client.list_objects(prefix=prefix)
-        if not _is_flink_marker_or_staging(obj.key)
+        obj for obj in client.list_objects(prefix=prefix) if not is_ignored_storage_key(obj.key)
     ]
 
     landed_ids: list[str] = []

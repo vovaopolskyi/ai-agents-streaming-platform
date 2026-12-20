@@ -8,6 +8,8 @@ from streaming_platform.storage.s3 import S3ObjectSummary
 
 def test_summarize_landed_objects_computes_sizes_markers_and_partitions():
     objects = [
+        S3ObjectSummary(key="raw/", size_bytes=0),
+        S3ObjectSummary(key="raw/dt=2026-12-01/hr=10/", size_bytes=0),
         S3ObjectSummary(key="raw/dt=2026-12-01/hr=10/part-0-0", size_bytes=512),
         S3ObjectSummary(key="raw/dt=2026-12-01/hr=10/part-0-1", size_bytes=2048),
         S3ObjectSummary(key="raw/dt=2026-12-01/hr=10/_SUCCESS", size_bytes=0),
