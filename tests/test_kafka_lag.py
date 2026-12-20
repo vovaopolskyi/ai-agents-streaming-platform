@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from confluent_kafka import OFFSET_INVALID, TopicPartition
+from confluent_kafka import OFFSET_INVALID, KafkaError, KafkaException, TopicPartition
 
 from streaming_platform.monitoring.kafka_lag import (
     KafkaLagError,
@@ -127,3 +127,23 @@ def test_observe_consumer_lag_rejects_non_finite_or_boolean_timeout():
     for bad_timeout in (float("nan"), float("inf"), 0.0, -1.0, True):
         with pytest.raises(ValueError, match="positive finite number"):
             observe_consumer_lag(timeout_s=bad_timeout)
+
+
+def test_observe_consumer_lag_retries_transient_coordinator_warmup_error():
+    class _TransientCoordinatorConsumer(_FakeLagConsumer):
+        def __init__(self) -> None:
+            super().__init__(partitions=[0], committed={0: 7}, watermarks={0: (0, 10)})
+            self.attempts = 0
+
+        def committed(self, partitions, timeout=-1):
+            self.attempts += 1
+            if self.attempts == 1:
+                raise KafkaException(SimpleNamespace(code=lambda: KafkaError.NOT_COORDINATOR))
+            return super().committed(partitions, timeout=timeout)
+
+    fake = _TransientCoordinatorConsumer()
+    snap = observe_consumer_lag(timeout_s=2.0, consumer_factory=lambda _: fake)
+
+    assert fake.attempts == 2
+    assert fake.closed is True
+    assert snap.total_lag == 3
