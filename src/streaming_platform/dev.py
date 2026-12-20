@@ -97,6 +97,8 @@ DEV_COMMANDS: dict[str, CommandBuilder] = {
     "flink-recovery": lambda: [sys.executable, "-m", "streaming_platform.flink.recovery"],
     "s3-inspect": lambda: [sys.executable, "-m", "streaming_platform.storage.inspect_files"],
     "s3-reconcile": lambda: [sys.executable, "-m", "streaming_platform.storage.reconcile"],
+    "metrics-snapshot": lambda: [sys.executable, "-m", "streaming_platform.monitoring.snapshot"],
+    "alerts-check": lambda: [sys.executable, "-m", "streaming_platform.monitoring.alerts"],
     "replay": lambda: [
         sys.executable,
         "-m",
