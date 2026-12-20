@@ -118,7 +118,10 @@ def reconcile_event_ids(
 
 def parse_jsonl_event_ids(raw_bytes: bytes, *, object_key: str) -> list[str]:
     """Parse event_id values from a landed JSONL object, failing loudly on bad JSON."""
-    text = raw_bytes.decode("utf-8")
+    try:
+        text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise S3StorageError(f"Object {object_key} is not valid UTF-8: {exc}") from exc
     ids: list[str] = []
     for line_no, line in enumerate(text.splitlines(), start=1):
         stripped = line.strip()
@@ -132,7 +135,10 @@ def parse_jsonl_event_ids(raw_bytes: bytes, *, object_key: str) -> list[str]:
             ) from exc
         if not isinstance(obj, dict) or not isinstance(obj.get("event_id"), str):
             raise S3StorageError(f"Object {object_key} line {line_no} missing string 'event_id'")
-        ids.append(obj["event_id"])
+        event_id = obj["event_id"].strip()
+        if not event_id:
+            raise S3StorageError(f"Object {object_key} line {line_no} has blank 'event_id'")
+        ids.append(event_id)
     return ids
 
 

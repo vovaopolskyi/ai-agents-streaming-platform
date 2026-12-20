@@ -89,6 +89,7 @@ def test_kafka_source_sql_maps_all_event_contract_fields():
     assert "'properties.bootstrap.servers' = 'kafka:29092'" in sql
     assert "'json.ignore-parse-errors' = 'false'" in sql
     assert "`event_time` AS TRY_CAST(" in sql
+    assert "REGEXP(NULLIF(TRIM(`timestamp`), ''), '(Z|\\+00:00)$')" in sql
     assert "AS TIMESTAMP_LTZ(3)" in sql
     assert "WATERMARK FOR `event_time` AS `event_time` - INTERVAL '5' SECOND" in sql
 
@@ -115,6 +116,9 @@ def test_submit_sql_script_uses_lf_and_invokes_sql_client():
     assert "/jobs/overview" in script
     assert "FLINK_REPLACE_RUNNING" in script
     assert "FLINK_SAVEPOINT_PATH" in script
+    assert "FLINK_KAFKA_GROUP_ID" in script
+    assert "mktemp /tmp/flink_submit_job.XXXXXX" in script
+    assert "trap cleanup EXIT" in script
     assert "/opt/flink/bin/sql-client.sh -f" in script
     assert "03_source_to_sink.sql" in script
 

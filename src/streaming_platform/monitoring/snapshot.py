@@ -67,8 +67,8 @@ def collect_metrics_snapshot(
     job_id: str | None = None,
     job_name: str | None = DEFAULT_JOB_NAME,
     bootstrap_servers: str | None = None,
-    topic: str = DEFAULT_LAG_TOPIC,
-    group_id: str = DEFAULT_LAG_GROUP_ID,
+    topic: str | None = None,
+    group_id: str | None = None,
     skip_kafka: bool = False,
     timeout_s: float = 5.0,
     opener: Callable[..., Any] = urlopen,
@@ -91,13 +91,23 @@ def collect_metrics_snapshot(
     kafka_lag: ConsumerLagSnapshot | None = None
     if not skip_kafka:
         env = load_env_mapping()
-        resolved_bootstrap = bootstrap_servers or env.get(
-            "KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"
+        resolved_bootstrap = (
+            bootstrap_servers
+            if bootstrap_servers is not None
+            else env.get("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092")
+        )
+        resolved_topic = (
+            topic if topic is not None else env.get("KAFKA_RAW_TOPIC", DEFAULT_LAG_TOPIC)
+        )
+        resolved_group_id = (
+            group_id
+            if group_id is not None
+            else env.get("FLINK_KAFKA_GROUP_ID", DEFAULT_LAG_GROUP_ID)
         )
         kafka_lag = observe_consumer_lag(
             bootstrap_servers=resolved_bootstrap,
-            topic=topic,
-            group_id=group_id,
+            topic=resolved_topic,
+            group_id=resolved_group_id,
             timeout_s=timeout_s,
             consumer_factory=consumer_factory,
         )
@@ -122,8 +132,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--job-id", default=None, help="Explicit Flink job ID")
     parser.add_argument("--job-name", default=DEFAULT_JOB_NAME, help="Target Flink job name")
     parser.add_argument("--bootstrap-servers", default=None, help="Kafka bootstrap servers")
-    parser.add_argument("--topic", default=DEFAULT_LAG_TOPIC, help="Kafka topic for lag lookup")
-    parser.add_argument("--group-id", default=DEFAULT_LAG_GROUP_ID, help="Kafka consumer group ID")
+    parser.add_argument(
+        "--topic",
+        default=None,
+        help="Kafka topic for lag lookup (defaults to KAFKA_RAW_TOPIC or events.raw)",
+    )
+    parser.add_argument(
+        "--group-id",
+        default=None,
+        help="Kafka consumer group ID (defaults to FLINK_KAFKA_GROUP_ID or flink-sql-initial)",
+    )
     parser.add_argument("--skip-kafka", action="store_true", help="Collect Flink metrics only")
     parser.add_argument(
         "--output",

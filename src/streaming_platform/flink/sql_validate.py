@@ -190,6 +190,13 @@ def validate_sql_directory(sql_dir: Path | None = None) -> list[Path]:
         ):
             referenced_tables.append((path, match.group(1)))
 
+        for match in re.finditer(
+            r"(?:TUMBLE|HOP|CUMULATE|SESSION)\s*\(\s*(?:DATA\s*=>\s*)?TABLE\s+`?([a-zA-Z_][a-zA-Z0-9_]*)`?",
+            cleaned,
+            flags=re.IGNORECASE,
+        ):
+            referenced_tables.append((path, match.group(1)))
+
     if "WATERMARK FOR" not in combined_source_sql.upper():
         issues.append(
             SqlValidationIssue(target_dir, "No WATERMARK FOR declaration found across SQL suite")

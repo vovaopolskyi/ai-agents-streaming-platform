@@ -106,11 +106,11 @@ class CheckpointAlertThresholds:
     max_stale_ms: int = 60_000
 
     def __post_init__(self) -> None:
-        if self.max_consecutive_failures < 1:
+        if isinstance(self.max_consecutive_failures, bool) or self.max_consecutive_failures < 1:
             raise ValueError("max_consecutive_failures must be >= 1")
-        if self.max_duration_ms < 1:
+        if isinstance(self.max_duration_ms, bool) or self.max_duration_ms < 1:
             raise ValueError("max_duration_ms must be >= 1")
-        if self.max_stale_ms < 1:
+        if isinstance(self.max_stale_ms, bool) or self.max_stale_ms < 1:
             raise ValueError("max_stale_ms must be >= 1")
 
 
@@ -240,6 +240,7 @@ def capture_job_counts(
     *,
     timeout_s: float = 5.0,
     opener: Callable[..., Any] = urlopen,
+    checkpoints: CheckpointMetricsSnapshot | None = None,
 ) -> JobCountsSnapshot:
     """Capture current Flink vertex record counts and checkpoint counts for a job."""
     cleaned_id = job_id.strip()
@@ -253,11 +254,15 @@ def capture_job_counts(
         timeout_s=timeout_s,
         opener=opener,
     )
-    checkpoints = fetch_checkpoint_metrics(
-        cleaned_id,
-        rest_url,
-        timeout_s=timeout_s,
-        opener=opener,
+    checkpoint_metrics = (
+        checkpoints
+        if checkpoints is not None
+        else fetch_checkpoint_metrics(
+            cleaned_id,
+            rest_url,
+            timeout_s=timeout_s,
+            opener=opener,
+        )
     )
 
     job_name = job_payload.get("name")
@@ -286,12 +291,12 @@ def capture_job_counts(
             write_records += write_val
 
     return JobCountsSnapshot(
-        job_id=job_id,
+        job_id=cleaned_id,
         job_name=job_name,
         state=state,
-        checkpoints_completed=checkpoints.completed,
-        checkpoints_failed=checkpoints.failed,
-        checkpoints_restored=checkpoints.restored,
+        checkpoints_completed=checkpoint_metrics.completed,
+        checkpoints_failed=checkpoint_metrics.failed,
+        checkpoints_restored=checkpoint_metrics.restored,
         vertices_read_records=read_records,
         vertices_write_records=write_records,
         captured_at_utc=datetime.now(UTC).isoformat(),

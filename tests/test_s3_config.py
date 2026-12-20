@@ -60,3 +60,5 @@ def test_s3_config_rejects_invalid_inputs():
         S3Config(access_key="  ")
     with pytest.raises(ValueError, match="secret_key"):
         S3Config(secret_key="")
+    with pytest.raises(ValueError, match="Invalid S3 region"):
+        S3Config(region="us-east-1<bad>")

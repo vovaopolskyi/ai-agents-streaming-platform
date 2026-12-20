@@ -87,6 +87,22 @@ def test_reconcile_s3_output_reads_jsonl_objects_and_rejects_malformed_lines():
     with pytest.raises(S3StorageError, match="Malformed JSON"):
         reconcile_s3_output(S3Config(), expected_ids=["e1"], opener=bad_json_opener)
 
+    def blank_id_opener(request, timeout: float = 10.0):
+        if "list-type=2" in request.full_url:
+            return _FakeHTTPResponse(list_xml)
+        return _FakeHTTPResponse(b'{"event_id":"   "}\n')
+
+    with pytest.raises(S3StorageError, match="blank 'event_id'"):
+        reconcile_s3_output(S3Config(), expected_ids=["e1"], opener=blank_id_opener)
+
+    def binary_opener(request, timeout: float = 10.0):
+        if "list-type=2" in request.full_url:
+            return _FakeHTTPResponse(list_xml)
+        return _FakeHTTPResponse(b"\xff\xfe\x00")
+
+    with pytest.raises(S3StorageError, match="not valid UTF-8"):
+        reconcile_s3_output(S3Config(), expected_ids=["e1"], opener=binary_opener)
+
 
 def test_reconcile_cli_returns_nonzero_on_mismatch(monkeypatch, tmp_path, capsys):
     dataset = tmp_path / "events.ndjson"

@@ -131,3 +131,57 @@ def test_collect_metrics_snapshot_combines_flink_and_kafka_metrics(tmp_path):
     assert payload["checkpoints"]["checkpoint_age_ms"] == 5000
     assert payload["backpressure"]["max_busy_ratio"] == 0.1
     assert payload["kafka_lag"]["total_lag"] == 2
+
+
+def test_collect_metrics_snapshot_uses_env_topic_and_group_defaults(monkeypatch):
+    monkeypatch.setenv("KAFKA_RAW_TOPIC", "custom.raw")
+    monkeypatch.setenv("FLINK_KAFKA_GROUP_ID", "custom-flink-group")
+    opener = _mock_opener(
+        {
+            "/overview": {
+                "flink-version": "1.20.1",
+                "taskmanagers": 1,
+                "slots-total": 2,
+                "slots-available": 1,
+                "jobs-running": 1,
+                "jobs-finished": 0,
+                "jobs-failed": 0,
+            },
+            "/jobs/overview": {
+                "jobs": [
+                    {"jid": "job-1", "name": "streaming-platform-initial-job", "state": "RUNNING"}
+                ]
+            },
+            "/jobs/job-1": {
+                "jid": "job-1",
+                "name": "streaming-platform-initial-job",
+                "state": "RUNNING",
+                "start-time": 1000,
+                "end-time": -1,
+                "duration": 20000,
+                "status-counts": {"RUNNING": 1},
+                "vertices": [],
+            },
+            "/jobs/job-1/exceptions": {"root-exception": None, "exceptionHistory": {"entries": []}},
+            "/jobs/job-1/checkpoints": {
+                "counts": {
+                    "total": 1,
+                    "completed": 1,
+                    "failed": 0,
+                    "in_progress": 0,
+                    "restored": 0,
+                },
+            },
+        }
+    )
+
+    snap = snapshot.collect_metrics_snapshot(
+        rest_url="http://127.0.0.1:8081",
+        opener=opener,
+        consumer_factory=lambda _: _FakeLagConsumer(),
+        now_ms=1_005_000,
+    )
+
+    assert snap.kafka_lag is not None
+    assert snap.kafka_lag.topic == "custom.raw"
+    assert snap.kafka_lag.group_id == "custom-flink-group"

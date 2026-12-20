@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import sys
 import time
 from collections.abc import Sequence
@@ -14,15 +15,15 @@ from streaming_platform.flink.checkpoints import (
     evaluate_checkpoint_alert,
 )
 from streaming_platform.flink.health import DEFAULT_FLINK_JOB_NAME, FlinkHealthError
-from streaming_platform.monitoring.kafka_lag import (
-    DEFAULT_LAG_GROUP_ID,
-    DEFAULT_LAG_TOPIC,
-    KafkaLagError,
-)
+from streaming_platform.monitoring.kafka_lag import KafkaLagError
 from streaming_platform.monitoring.snapshot import PipelineMetricsSnapshot, collect_metrics_snapshot
 
 VALID_SEVERITIES = ("info", "warning", "critical")
 _SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
+
+
+def _is_finite_number(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
 
 
 @dataclass(frozen=True)
@@ -39,22 +40,34 @@ class AlertRuleThresholds:
     dedupe_window_s: float = 300.0
 
     def __post_init__(self) -> None:
-        if self.warning_lag_records < 1:
+        if isinstance(self.warning_lag_records, bool) or self.warning_lag_records < 1:
             raise ValueError("warning_lag_records must be >= 1")
-        if self.critical_lag_records < self.warning_lag_records:
+        if (
+            isinstance(self.critical_lag_records, bool)
+            or self.critical_lag_records < self.warning_lag_records
+        ):
             raise ValueError("critical_lag_records must be >= warning_lag_records")
-        if not 0.0 < self.warning_backpressure_ratio <= 1.0:
+        if (
+            not _is_finite_number(self.warning_backpressure_ratio)
+            or not 0.0 < self.warning_backpressure_ratio <= 1.0
+        ):
             raise ValueError("warning_backpressure_ratio must be in (0, 1]")
-        if not self.warning_backpressure_ratio <= self.critical_backpressure_ratio <= 1.0:
+        if (
+            not _is_finite_number(self.critical_backpressure_ratio)
+            or not self.warning_backpressure_ratio <= self.critical_backpressure_ratio <= 1.0
+        ):
             raise ValueError(
                 "critical_backpressure_ratio must be in [warning_backpressure_ratio, 1]"
             )
-        if not 0.0 < self.warning_busy_ratio <= 1.0:
+        if (
+            not _is_finite_number(self.warning_busy_ratio)
+            or not 0.0 < self.warning_busy_ratio <= 1.0
+        ):
             raise ValueError("warning_busy_ratio must be in (0, 1]")
-        if self.max_exception_count < 1:
+        if isinstance(self.max_exception_count, bool) or self.max_exception_count < 1:
             raise ValueError("max_exception_count must be >= 1")
-        if self.dedupe_window_s < 0:
-            raise ValueError("dedupe_window_s must be >= 0")
+        if not _is_finite_number(self.dedupe_window_s) or self.dedupe_window_s < 0:
+            raise ValueError("dedupe_window_s must be a non-negative finite number")
 
 
 @dataclass(frozen=True)
@@ -334,8 +347,12 @@ class AlertDeduplicator:
     """Suppress repeated alerts within a cooldown window unless severity escalates."""
 
     def __init__(self, *, cooldown_s: float = 300.0, state_path: Path | None = None) -> None:
-        if cooldown_s < 0:
-            raise ValueError("cooldown_s must be >= 0")
+        if not _is_finite_number(cooldown_s) or cooldown_s < 0:
+            raise ValueError("cooldown_s must be a non-negative finite number")
+        if state_path is not None and state_path.exists() and state_path.is_dir():
+            raise ValueError(
+                f"Alert deduplication state path must not be a directory: {state_path}"
+            )
         self.cooldown_s = cooldown_s
         self.state_path = state_path
         self._active: dict[str, tuple[float, str]] = {}
@@ -353,8 +370,7 @@ class AlertDeduplicator:
             if (
                 not isinstance(key, str)
                 or not isinstance(value, dict)
-                or not isinstance(value.get("emitted_at"), (int, float))
-                or isinstance(value.get("emitted_at"), bool)
+                or not _is_finite_number(value.get("emitted_at"))
                 or value.get("severity") not in _SEVERITY_RANK
             ):
                 raise ValueError(f"Invalid alert deduplication entry {key!r} in state file {path}")
@@ -413,8 +429,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--job-id", default=None, help="Explicit Flink job ID")
     parser.add_argument("--job-name", default=DEFAULT_FLINK_JOB_NAME, help="Target Flink job name")
     parser.add_argument("--bootstrap-servers", default=None, help="Kafka bootstrap servers")
-    parser.add_argument("--topic", default=DEFAULT_LAG_TOPIC, help="Kafka topic")
-    parser.add_argument("--group-id", default=DEFAULT_LAG_GROUP_ID, help="Kafka consumer group ID")
+    parser.add_argument(
+        "--topic",
+        default=None,
+        help="Kafka topic (defaults to KAFKA_RAW_TOPIC or events.raw)",
+    )
+    parser.add_argument(
+        "--group-id",
+        default=None,
+        help="Kafka consumer group ID (defaults to FLINK_KAFKA_GROUP_ID or flink-sql-initial)",
+    )
     parser.add_argument("--skip-kafka", action="store_true", help="Evaluate Flink rules only")
     parser.add_argument("--cooldown-s", type=float, default=300.0, help="Alert dedupe window (s)")
     parser.add_argument("--state-file", type=Path, default=None, help="Optional dedupe state JSON")

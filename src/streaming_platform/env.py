@@ -7,6 +7,24 @@ from pathlib import Path
 DEFAULT_DOTENV_PATH = Path(".env")
 
 
+def _parse_dotenv_value(raw_value: str) -> str:
+    """Parse a .env value, stripping unquoted inline comments while keeping quoted '#'."""
+    value = raw_value.strip()
+    if not value:
+        return ""
+    if value[0] in {"'", '"'}:
+        quote_char = value[0]
+        closing_idx = value.find(quote_char, 1)
+        if closing_idx != -1:
+            trailing = value[closing_idx + 1 :].strip()
+            if not trailing or trailing.startswith("#"):
+                return value[1:closing_idx]
+    for idx, ch in enumerate(value):
+        if ch == "#" and idx > 0 and value[idx - 1].isspace():
+            return value[:idx].rstrip()
+    return value
+
+
 def parse_dotenv(content: str) -> dict[str, str]:
     """Parse simple KEY=VALUE lines from a .env file."""
     parsed: dict[str, str] = {}
@@ -22,10 +40,7 @@ def parse_dotenv(content: str) -> dict[str, str]:
         cleaned_key = key.strip()
         if not cleaned_key:
             continue
-        value = raw_value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-            value = value[1:-1]
-        parsed[cleaned_key] = value
+        parsed[cleaned_key] = _parse_dotenv_value(raw_value)
     return parsed
 
 

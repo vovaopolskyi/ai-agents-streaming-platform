@@ -103,11 +103,74 @@ def test_inspect_recovery_state_returns_job_and_checkpoint_payload():
         }
     )
 
-    report = recovery.inspect_recovery_state("http://localhost:8081", opener=opener)
+    requested_urls: list[str] = []
+
+    def tracking_opener(request, timeout: float = 5.0):
+        requested_urls.append(request.full_url)
+        return opener(request, timeout=timeout)
+
+    report = recovery.inspect_recovery_state("http://localhost:8081", opener=tracking_opener)
 
     assert report["status"] == "ok"
     assert report["job"]["job_id"] == "job-1"
     assert report["checkpoints"]["completed"] == 2
+    assert sum(url.endswith("/jobs/job-1/checkpoints") for url in requested_urls) == 1
+
+
+def test_wait_for_job_running_validates_finite_timeouts_and_forwards_timeout_s():
+    for kwargs in (
+        {"wait_timeout_s": float("nan")},
+        {"wait_timeout_s": float("inf")},
+        {"poll_interval_s": float("nan")},
+        {"timeout_s": float("nan")},
+        {"timeout_s": True},
+    ):
+        with pytest.raises(ValueError, match="positive finite number"):
+            recovery.wait_for_job_running("http://localhost:8081", **kwargs)
+
+    seen_timeouts: list[float] = []
+    opener = _mock_opener(
+        {
+            "/jobs/overview": {
+                "jobs": [
+                    {
+                        "jid": "job-1",
+                        "name": "streaming-platform-initial-job",
+                        "state": "RUNNING",
+                    }
+                ]
+            },
+            "/jobs/job-1": {
+                "jid": "job-1",
+                "name": "streaming-platform-initial-job",
+                "state": "RUNNING",
+                "vertices": [],
+            },
+            "/jobs/job-1/checkpoints": {
+                "counts": {
+                    "total": 1,
+                    "completed": 1,
+                    "failed": 0,
+                    "in_progress": 0,
+                    "restored": 0,
+                }
+            },
+        }
+    )
+
+    def tracking_opener(request, timeout: float = 5.0):
+        seen_timeouts.append(timeout)
+        return opener(request, timeout=timeout)
+
+    report = recovery.wait_for_job_running(
+        "http://localhost:8081",
+        wait_timeout_s=5.0,
+        poll_interval_s=0.1,
+        timeout_s=2.5,
+        opener=tracking_opener,
+    )
+    assert report["job"]["state"] == "RUNNING"
+    assert seen_timeouts == [2.5, 2.5, 2.5]
 
 
 def test_recovery_cli_restore_requires_confirm_without_dry_run(capsys):

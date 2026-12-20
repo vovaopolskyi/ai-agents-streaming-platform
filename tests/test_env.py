@@ -8,15 +8,23 @@ def test_parse_dotenv_handles_comments_quotes_and_export():
     parsed = parse_dotenv(
         """
         # Comment line
-        KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:19092
-        export S3_BUCKET="custom-bucket"
+        KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:19092 # inline broker comment
+        KAFKA_TOPIC=events.raw\t# tab inline comment
+        FRAGMENT_URL=http://localhost/app#section
+        export S3_BUCKET="custom-bucket" # comment after double quotes
         FLINK_REST_URL='http://127.0.0.1:18081'
+        QUOTED_HASH="value with # hash inside"
+        SINGLE_QUOTED_HASH='keep # hash' # trailing comment
         """
     )
     assert parsed == {
         "KAFKA_BOOTSTRAP_SERVERS": "127.0.0.1:19092",
+        "KAFKA_TOPIC": "events.raw",
+        "FRAGMENT_URL": "http://localhost/app#section",
         "S3_BUCKET": "custom-bucket",
         "FLINK_REST_URL": "http://127.0.0.1:18081",
+        "QUOTED_HASH": "value with # hash inside",
+        "SINGLE_QUOTED_HASH": "keep # hash",
     }
 
 

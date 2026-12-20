@@ -11,11 +11,15 @@ CREATE TABLE IF NOT EXISTS kafka_events_raw (
     `schema_version` STRING,
     `proc_time` AS PROCTIME(),
     `event_time` AS TRY_CAST(
-        REGEXP_REPLACE(
-            REGEXP_REPLACE(NULLIF(TRIM(`timestamp`), ''), 'T', ' '),
-            '(Z|\+00:00)$',
-            ''
-        ) AS TIMESTAMP_LTZ(3)
+        CASE
+            WHEN REGEXP(NULLIF(TRIM(`timestamp`), ''), '(Z|\+00:00)$') THEN
+                REGEXP_REPLACE(
+                    REGEXP_REPLACE(NULLIF(TRIM(`timestamp`), ''), 'T', ' '),
+                    '(Z|\+00:00)$',
+                    ''
+                )
+            ELSE NULL
+        END AS TIMESTAMP_LTZ(3)
     ),
     WATERMARK FOR `event_time` AS `event_time` - INTERVAL '5' SECOND
 ) WITH (

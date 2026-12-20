@@ -1,16 +1,32 @@
 """Observe Kafka consumer-group lag across partitions without consuming messages."""
 
+import math
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from confluent_kafka import Consumer, KafkaException, TopicPartition
+from confluent_kafka import Consumer, KafkaError, KafkaException, TopicPartition
 
 from streaming_platform.kafka import require_non_empty
 
 DEFAULT_LAG_TOPIC = "events.raw"
 DEFAULT_LAG_GROUP_ID = "flink-sql-initial"
+
+_TRANSIENT_COORDINATOR_ERRORS = {
+    KafkaError.NOT_COORDINATOR,
+    KafkaError.COORDINATOR_LOAD_IN_PROGRESS,
+    KafkaError.COORDINATOR_NOT_AVAILABLE,
+}
+
+
+def _is_transient_coordinator_error(exc: KafkaException) -> bool:
+    if not exc.args:
+        return False
+    err = exc.args[0]
+    code_fn = getattr(err, "code", None)
+    return callable(code_fn) and code_fn() in _TRANSIENT_COORDINATOR_ERRORS
 
 
 class KafkaLagError(RuntimeError):
@@ -106,8 +122,8 @@ def observe_consumer_lag(
     cleaned_bootstrap = require_non_empty(bootstrap_servers, "bootstrap_servers")
     cleaned_topic = require_non_empty(topic, "topic")
     cleaned_group = require_non_empty(group_id, "group_id")
-    if timeout_s <= 0:
-        raise ValueError("timeout_s must be positive")
+    if isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0:
+        raise ValueError("timeout_s must be a positive finite number")
 
     factory = consumer_factory or (lambda conf: Consumer(conf))
     consumer = factory(
@@ -128,7 +144,16 @@ def observe_consumer_lag(
 
         partition_ids = sorted(topic_meta.partitions)
         tps = [TopicPartition(cleaned_topic, pid) for pid in partition_ids]
-        committed = consumer.committed(tps, timeout=timeout_s)
+        commit_deadline = time.monotonic() + timeout_s
+        while True:
+            remaining = max(0.1, commit_deadline - time.monotonic())
+            try:
+                committed = consumer.committed(tps, timeout=remaining)
+                break
+            except KafkaException as exc:
+                if not _is_transient_coordinator_error(exc) or time.monotonic() >= commit_deadline:
+                    raise
+                time.sleep(min(0.25, max(0.0, commit_deadline - time.monotonic())))
 
         partitions: list[PartitionLag] = []
         for tp in committed:

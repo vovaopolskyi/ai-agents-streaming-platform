@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 import time
@@ -109,9 +110,15 @@ def inspect_recovery_state(
     overview = fetch_flink_json("/jobs/overview", resolved_url, timeout_s=timeout_s, opener=opener)
     target = find_target_job(overview, job_id=job_id, job_name=job_name)
     resolved_job_id = str(target["jid"])
-    counts = capture_job_counts(resolved_job_id, resolved_url, timeout_s=timeout_s, opener=opener)
     checkpoints = fetch_checkpoint_metrics(
         resolved_job_id, resolved_url, timeout_s=timeout_s, opener=opener
+    )
+    counts = capture_job_counts(
+        resolved_job_id,
+        resolved_url,
+        timeout_s=timeout_s,
+        opener=opener,
+        checkpoints=checkpoints,
     )
     return {
         "status": "ok",
@@ -128,11 +135,17 @@ def wait_for_job_running(
     job_name: str | None = None,
     wait_timeout_s: float = 90.0,
     poll_interval_s: float = 2.0,
+    timeout_s: float = 5.0,
     opener: Callable[..., Any] = urlopen,
 ) -> dict[str, Any]:
     """Wait until the target Flink job returns to RUNNING and return its snapshot."""
-    if wait_timeout_s <= 0 or poll_interval_s <= 0:
-        raise ValueError("wait_timeout_s and poll_interval_s must be positive")
+    for name, value in (
+        ("wait_timeout_s", wait_timeout_s),
+        ("poll_interval_s", poll_interval_s),
+        ("timeout_s", timeout_s),
+    ):
+        if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be a positive finite number")
 
     deadline = time.monotonic() + wait_timeout_s
     last_state = "UNKNOWN"
@@ -142,6 +155,7 @@ def wait_for_job_running(
                 rest_url,
                 job_id=job_id,
                 job_name=job_name,
+                timeout_s=timeout_s,
                 opener=opener,
             )
             last_state = report["job"]["state"]
@@ -222,6 +236,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 job_name=args.job_name,
                 wait_timeout_s=args.wait_timeout,
                 poll_interval_s=args.poll_interval,
+                timeout_s=args.timeout,
             )
             print(json.dumps(report))
             return 0

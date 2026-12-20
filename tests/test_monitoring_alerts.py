@@ -264,3 +264,24 @@ def test_alert_deduplicator_rejects_corrupted_state_file(tmp_path):
 
     with pytest.raises(ValueError, match="Corrupted alert deduplication state file"):
         AlertDeduplicator(state_path=bad_file)
+
+
+def test_alert_validators_reject_non_finite_floats_booleans_and_directory_state(tmp_path):
+    with pytest.raises(ValueError, match="dedupe_window_s"):
+        AlertRuleThresholds(dedupe_window_s=float("nan"))
+    with pytest.raises(ValueError, match="dedupe_window_s"):
+        AlertRuleThresholds(dedupe_window_s=float("inf"))
+    with pytest.raises(ValueError, match="warning_busy_ratio"):
+        AlertRuleThresholds(warning_busy_ratio=True)
+
+    with pytest.raises(ValueError, match="cooldown_s"):
+        AlertDeduplicator(cooldown_s=float("nan"))
+    with pytest.raises(ValueError, match="cooldown_s"):
+        AlertDeduplicator(cooldown_s=float("inf"))
+    with pytest.raises(ValueError, match="must not be a directory"):
+        AlertDeduplicator(state_path=tmp_path)
+
+    nan_state = tmp_path / "nan_state.json"
+    nan_state.write_text('{"k": {"emitted_at": NaN, "severity": "warning"}}', encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid alert deduplication entry"):
+        AlertDeduplicator(state_path=nan_state)
