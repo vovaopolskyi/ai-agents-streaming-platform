@@ -4,7 +4,13 @@ set -eu
 REST_URL="${FLINK_REST_URL:-http://localhost:8081}"
 SQL_DIR="${FLINK_SQL_DIR:-/opt/flink/sql}"
 JOB_NAME="${FLINK_JOB_NAME:-streaming-platform-initial-job}"
-COMBINED_SQL="/tmp/flink_submit_job.sql"
+COMBINED_SQL="$(mktemp /tmp/flink_submit_job.XXXXXX)"
+cleanup() {
+  rm -f "${COMBINED_SQL}" "${COMBINED_SQL}.tmp"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 echo "Waiting for Flink JobManager and TaskManager at ${REST_URL}..."
 attempt=0
@@ -28,8 +34,8 @@ if [ -n "${running_jobs}" ]; then
     curl -fsS -X PATCH "${REST_URL}/jobs/${jid}?mode=cancel" >/dev/null
     cancel_wait=0
     while [ "${cancel_wait}" -lt 15 ]; do
-      job_state="$(curl -fsS "${REST_URL}/jobs/${jid}" 2>/dev/null | sed -n 's/.*"state":"\([^"]*\)".*/\1/p')"
-      if [ "${job_state}" != "RUNNING" ] && [ "${job_state}" != "CANCELING" ]; then
+      job_state="$(curl -fsS "${REST_URL}/jobs/${jid}" 2>/dev/null | sed -n 's/.*"state":"\([^"]*\)".*/\1/p' || true)"
+      if [ -n "${job_state}" ] && [ "${job_state}" != "RUNNING" ] && [ "${job_state}" != "CANCELING" ]; then
         break
       fi
       cancel_wait=$((cancel_wait + 1))
@@ -82,6 +88,15 @@ if [ -n "${S3_BUCKET:-}" ] && [ "${S3_BUCKET}" != "streaming-events" ]; then
     exit 1
   fi
   sed "s|s3a://streaming-events/|s3a://${S3_BUCKET}/|g" "${COMBINED_SQL}" > "${COMBINED_SQL}.tmp"
+  mv "${COMBINED_SQL}.tmp" "${COMBINED_SQL}"
+fi
+
+if [ -n "${FLINK_KAFKA_GROUP_ID:-}" ] && [ "${FLINK_KAFKA_GROUP_ID}" != "flink-sql-initial" ]; then
+  if ! printf '%s' "${FLINK_KAFKA_GROUP_ID}" | grep -Eq '^[a-zA-Z0-9._-]+$'; then
+    echo "Invalid FLINK_KAFKA_GROUP_ID: ${FLINK_KAFKA_GROUP_ID}" >&2
+    exit 1
+  fi
+  sed "s|'properties.group.id' = 'flink-sql-initial'|'properties.group.id' = '${FLINK_KAFKA_GROUP_ID}'|g" "${COMBINED_SQL}" > "${COMBINED_SQL}.tmp"
   mv "${COMBINED_SQL}.tmp" "${COMBINED_SQL}"
 fi
 

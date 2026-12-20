@@ -56,6 +56,23 @@ def test_validate_sql_directory_rejects_undefined_table_reference(tmp_path):
         validate_sql_directory(tmp_path)
 
 
+def test_validate_sql_directory_rejects_undefined_table_in_window_tvf(tmp_path):
+    (tmp_path / "01_source.sql").write_text(
+        "CREATE TABLE src (ts TIMESTAMP(3), WATERMARK FOR ts AS ts) "
+        "WITH ('connector' = 'kafka');\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "02_bad_window.sql").write_text(
+        "SELECT window_start FROM TABLE("
+        "TUMBLE(TABLE missing_src, DESCRIPTOR(ts), INTERVAL '1' MINUTE)"
+        ");\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SqlValidationError, match="missing_src"):
+        validate_sql_directory(tmp_path)
+
+
 def test_sql_validate_cli_outputs_json_and_exits_nonzero_on_error(tmp_path, capsys):
     assert main(["--dir", "infra/flink/sql"]) == 0
     ok_payload = json.loads(capsys.readouterr().out)
