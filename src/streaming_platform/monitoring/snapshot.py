@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
 
+from streaming_platform.env import load_env_mapping
 from streaming_platform.flink.health import (
     FlinkClusterOverview,
     FlinkHealthError,
@@ -90,7 +90,8 @@ def collect_metrics_snapshot(
 
     kafka_lag: ConsumerLagSnapshot | None = None
     if not skip_kafka:
-        resolved_bootstrap = bootstrap_servers or os.environ.get(
+        env = load_env_mapping()
+        resolved_bootstrap = bootstrap_servers or env.get(
             "KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"
         )
         kafka_lag = observe_consumer_lag(

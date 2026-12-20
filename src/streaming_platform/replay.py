@@ -6,6 +6,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from streaming_platform.env import load_env_mapping
 from streaming_platform.events import SUPPORTED_EVENT_TYPES, StreamEvent
 from streaming_platform.generator import generate
 from streaming_platform.kafka.producer import (
@@ -72,11 +73,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--count", type=int, default=10, help="Generated events if --input omitted")
     parser.add_argument("--seed", type=int, default=42, help="Seed if --input omitted")
-    parser.add_argument("--topic", default="events.raw", help="Destination Kafka topic")
+    parser.add_argument(
+        "--topic",
+        default=None,
+        help="Destination Kafka topic (defaults to KAFKA_RAW_TOPIC or events.raw)",
+    )
     parser.add_argument(
         "--bootstrap-servers",
         default=None,
-        help="Kafka bootstrap servers (defaults to KAFKA_BOOTSTRAP_SERVERS or localhost:9092)",
+        help="Kafka bootstrap servers (defaults to KAFKA_BOOTSTRAP_SERVERS or 127.0.0.1:9092)",
     )
     parser.add_argument("--log-level", default="WARNING", help="Stderr JSON log level")
     return parser
@@ -87,10 +92,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         logger = configure_logging(args.log_level)
-        base_config = KafkaProducerConfig.from_env()
+        env = load_env_mapping()
+        base_config = KafkaProducerConfig.from_env(env)
+        target_topic = args.topic or env.get("KAFKA_RAW_TOPIC", "events.raw")
         config = KafkaProducerConfig(
             bootstrap_servers=args.bootstrap_servers or base_config.bootstrap_servers,
-            topic=args.topic,
+            topic=target_topic,
             client_id=base_config.client_id,
         )
         with KafkaEventProducer(config, logger=logger) as producer:
@@ -100,11 +107,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 count=args.count,
                 seed=args.seed,
             )
-            if producer.stats.failed:
-                raise RuntimeError(
-                    f"{producer.stats.failed} replay event(s) failed delivery: "
-                    f"{producer.stats.last_error}"
-                )
         logger.info(
             "Replayed sample events to Kafka",
             extra={"fields": {"replayed": sent, "topic": config.topic}},

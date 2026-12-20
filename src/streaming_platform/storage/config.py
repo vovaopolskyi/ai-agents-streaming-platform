@@ -1,11 +1,12 @@
 """Validated configuration for S3-compatible object storage (MinIO / AWS S3)."""
 
-import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
+
+from streaming_platform.env import load_env_mapping
 
 DEFAULT_S3_ENDPOINT_URL = "http://127.0.0.1:9000"
 DEFAULT_S3_REGION = "us-east-1"
@@ -86,8 +87,8 @@ class S3Config:
         *,
         allow_test_defaults: bool = True,
     ) -> "S3Config":
-        """Build S3Config from environment variables, with optional local MinIO defaults."""
-        env = os.environ if environ is None else environ
+        """Build S3Config from environment variables (or local .env)."""
+        env = load_env_mapping(environ)
 
         endpoint_url = env.get("S3_ENDPOINT_URL", DEFAULT_S3_ENDPOINT_URL)
         bucket = env.get("S3_BUCKET", DEFAULT_S3_BUCKET)

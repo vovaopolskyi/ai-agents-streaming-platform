@@ -231,3 +231,34 @@ def test_manual_commit_only_commits_successfully_processed_messages():
 
     assert seen_offsets == [10]
     assert transport.committed == [(r1, False)]
+
+
+def test_manual_commit_commits_routed_invalid_messages_without_tripping_empty_polls():
+    bad_records = [
+        FakeConsumedRecord(offset=i, value=b'{"event_type":"purchase"}') for i in range(6)
+    ]
+    valid_event = make_purchase_event(Random(7))
+    valid_record = FakeConsumedRecord(
+        offset=6,
+        value=json.dumps(valid_event.to_dict()).encode("utf-8"),
+    )
+    transport = FakeConsumerTransport([*bad_records, valid_record])
+
+    routed_offsets: list[int] = []
+    processed_offsets: list[int] = []
+    with KafkaEventConsumer(
+        KafkaConsumerConfig(),
+        transport=transport,
+        on_invalid_message=lambda msg, exc: routed_offsets.append(msg.offset()),
+    ) as consumer:
+        processed = consumer.consume_with_manual_commit(
+            lambda msg: processed_offsets.append(msg.offset),
+            max_messages=1,
+            empty_polls_limit=2,
+        )
+
+    assert processed == 1
+    assert routed_offsets == [0, 1, 2, 3, 4, 5]
+    assert processed_offsets == [6]
+    assert len(transport.committed) == 7
+    assert transport.committed[-1] == (valid_record, False)

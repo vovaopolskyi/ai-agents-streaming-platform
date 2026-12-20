@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -10,7 +9,9 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-DEFAULT_FLINK_REST_URL = "http://localhost:8081"
+from streaming_platform.env import load_env_mapping
+
+DEFAULT_FLINK_REST_URL = "http://127.0.0.1:8081"
 DEFAULT_FLINK_JOB_NAME = "streaming-platform-initial-job"
 
 
@@ -70,11 +71,8 @@ class FlinkClusterOverview:
 
 def resolve_flink_rest_url(rest_url: str | None = None) -> str:
     """Resolve and normalize the base Flink REST URL."""
-    raw = (
-        rest_url
-        if rest_url is not None
-        else os.environ.get("FLINK_REST_URL", DEFAULT_FLINK_REST_URL)
-    )
+    env = load_env_mapping()
+    raw = rest_url if rest_url is not None else env.get("FLINK_REST_URL", DEFAULT_FLINK_REST_URL)
     cleaned = raw.strip().rstrip("/")
     if not cleaned:
         raise ValueError("Flink REST URL must not be empty")
