@@ -110,14 +110,21 @@ def test_collect_metrics_snapshot_combines_flink_and_kafka_metrics(tmp_path):
         }
     )
 
+    requested_paths: list[str] = []
+
+    def tracking_opener(request, timeout: float = 5.0):
+        requested_paths.append(urlparse(request.full_url).path)
+        return opener(request, timeout=timeout)
+
     snap = snapshot.collect_metrics_snapshot(
         rest_url="http://127.0.0.1:8081",
-        opener=opener,
+        opener=tracking_opener,
         consumer_factory=lambda _: _FakeLagConsumer(),
         now_ms=1_005_000,
     )
     payload = snap.to_dict()
 
+    assert requested_paths.count("/jobs/job-1") == 1
     assert payload["schema_version"] == "1.0"
     assert payload["cluster"]["flink_version"] == "1.20.1"
     assert payload["job_health"]["state"] == "RUNNING"

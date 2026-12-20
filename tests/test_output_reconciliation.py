@@ -49,6 +49,14 @@ def test_reconcile_event_ids_detects_match_missing_duplicates_and_unexpected():
     assert mismatch.duplicate_ids == ("e1",)
     assert mismatch.unexpected_ids == ("e3",)
 
+    empty = reconcile_event_ids([], [])
+    assert empty.matched is False
+    assert reconcile_event_ids([], [], allow_empty=True).matched is True
+
+    dup_expected = reconcile_event_ids(["e1", "e1"], ["e1"])
+    assert dup_expected.matched is False
+    assert dup_expected.expected_duplicate_ids == ("e1",)
+
 
 def test_reconcile_s3_output_reads_jsonl_objects_and_rejects_malformed_lines():
     list_xml = b"""<?xml version="1.0" encoding="UTF-8"?>

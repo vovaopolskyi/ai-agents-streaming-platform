@@ -26,8 +26,16 @@ if [ -n "${running_jobs}" ]; then
   for jid in $(printf '%s\n' "${running_jobs}" | sed -n 's/.*"jid":"\([^"]*\)".*/\1/p'); do
     echo "Cancelling existing Flink job ${jid}..."
     curl -fsS -X PATCH "${REST_URL}/jobs/${jid}?mode=cancel" >/dev/null
+    cancel_wait=0
+    while [ "${cancel_wait}" -lt 15 ]; do
+      job_state="$(curl -fsS "${REST_URL}/jobs/${jid}" 2>/dev/null | sed -n 's/.*"state":"\([^"]*\)".*/\1/p')"
+      if [ "${job_state}" != "RUNNING" ] && [ "${job_state}" != "CANCELING" ]; then
+        break
+      fi
+      cancel_wait=$((cancel_wait + 1))
+      sleep 1
+    done
   done
-  sleep 2
 fi
 
 if [ "$#" -gt 0 ]; then
@@ -48,6 +56,14 @@ if [ -n "${FLINK_SAVEPOINT_PATH:-}" ]; then
   printf "SET 'execution.savepoint.path' = '%s';\n" "${FLINK_SAVEPOINT_PATH}" >> "${COMBINED_SQL}"
 fi
 
+case "${JOB_NAME}" in
+  *"'"*|*";"*|*"
+"*)
+    echo "Invalid FLINK_JOB_NAME: must not contain quotes, semicolons, or newlines" >&2
+    exit 1
+    ;;
+esac
+
 for file in ${SQL_FILES}; do
   if [ ! -f "${file}" ]; then
     echo "Missing SQL file: ${file}" >&2
@@ -55,7 +71,19 @@ for file in ${SQL_FILES}; do
   fi
   cat "${file}" >> "${COMBINED_SQL}"
   printf '\n' >> "${COMBINED_SQL}"
+  if [ "$(basename "${file}")" = "00_bootstrap.sql" ]; then
+    printf "SET 'pipeline.name' = '%s';\n" "${JOB_NAME}" >> "${COMBINED_SQL}"
+  fi
 done
+
+if [ -n "${S3_BUCKET:-}" ] && [ "${S3_BUCKET}" != "streaming-events" ]; then
+  if ! printf '%s' "${S3_BUCKET}" | grep -Eq '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'; then
+    echo "Invalid S3_BUCKET name: ${S3_BUCKET}" >&2
+    exit 1
+  fi
+  sed "s|s3a://streaming-events/|s3a://${S3_BUCKET}/|g" "${COMBINED_SQL}" > "${COMBINED_SQL}.tmp"
+  mv "${COMBINED_SQL}.tmp" "${COMBINED_SQL}"
+fi
 
 echo "Submitting Flink SQL statements from: ${SQL_FILES}"
 /opt/flink/bin/sql-client.sh -f "${COMBINED_SQL}"

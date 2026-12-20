@@ -237,3 +237,50 @@ def test_evaluate_checkpoint_alert_conditions():
 
     with pytest.raises(ValueError, match="max_consecutive_failures"):
         CheckpointAlertThresholds(max_consecutive_failures=0)
+
+
+def test_parse_checkpoint_metrics_ignores_non_externalized_sentinel():
+    opener = _mock_opener(
+        {
+            "/jobs/job-1/checkpoints": {
+                "counts": {
+                    "total": 1,
+                    "completed": 1,
+                    "failed": 0,
+                    "in_progress": 0,
+                    "restored": 0,
+                },
+                "latest": {
+                    "completed": {
+                        "id": 1,
+                        "end_to_end_duration": 50,
+                        "state_size": 512,
+                        "latest_ack_timestamp": 1_000_000,
+                        "external_path": "<checkpoint-not-externally-addressable>",
+                    }
+                },
+            }
+        }
+    )
+    snapshot = fetch_checkpoint_metrics("job-1", "http://localhost:8081", opener=opener)
+    assert snapshot.latest_external_path is None
+
+
+def test_evaluate_checkpoint_alert_detects_missing_first_checkpoint_after_stale_threshold():
+    stalled = CheckpointMetricsSnapshot(
+        job_id="job-1",
+        total=1,
+        completed=0,
+        failed=0,
+        in_progress=1,
+        restored=0,
+        last_completed_id=None,
+        last_completed_duration_ms=None,
+        last_completed_size_bytes=None,
+        last_completed_timestamp_ms=None,
+        latest_external_path=None,
+    )
+    result = evaluate_checkpoint_alert(stalled, job_duration_ms=120_000)
+    assert result.triggered is True
+    assert result.severity == "critical"
+    assert "No checkpoint completed after 120000ms" in result.reasons[0]

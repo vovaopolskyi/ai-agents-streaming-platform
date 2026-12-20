@@ -209,3 +209,58 @@ def test_alerts_cli_supports_fail_on_alert_and_stdout_json(monkeypatch, capsys):
     assert payload["status"] == "alert"
     assert payload["emitted_count"] == 1
     assert payload["emitted"][0]["rule_id"] == "latency.kafka_lag"
+
+
+def test_historical_cluster_failures_do_not_falsely_fail_healthy_running_job():
+    alerts = evaluate_job_health_alerts(_make_snapshot(job_state="RUNNING", jobs_failed=2))
+    assert [(a.rule_id, a.severity) for a in alerts] == [
+        ("cluster.historical_failed_jobs", "warning")
+    ]
+
+    finished_alerts = evaluate_job_health_alerts(_make_snapshot(job_state="FINISHED"))
+    assert [(a.rule_id, a.severity) for a in finished_alerts] == [
+        ("job.unhealthy_state", "warning")
+    ]
+
+
+def test_checkpoint_alerts_catch_stalled_first_checkpoint_using_job_duration():
+    snap = _make_snapshot(completed_chk=0, chk_duration_ms=None, chk_age_ms=None)
+    # _make_snapshot has duration_ms=100_000 > default max_stale_ms=60_000.
+    chk_zero = snap.checkpoints.snapshot
+    stalled_chk = CheckpointMetricsSnapshot(
+        job_id=chk_zero.job_id,
+        total=1,
+        completed=0,
+        failed=0,
+        in_progress=1,
+        restored=0,
+        last_completed_id=None,
+        last_completed_duration_ms=None,
+        last_completed_size_bytes=None,
+        last_completed_timestamp_ms=None,
+        latest_external_path=None,
+    )
+    stalled_snap = PipelineMetricsSnapshot(
+        schema_version=snap.schema_version,
+        captured_at_utc=snap.captured_at_utc,
+        cluster=snap.cluster,
+        job_health=snap.job_health,
+        checkpoints=CheckpointHealthMetrics(
+            snapshot=stalled_chk,
+            checkpoint_age_ms=None,
+            failure_rate=0.0,
+            has_external_checkpoint=False,
+        ),
+        backpressure=snap.backpressure,
+        kafka_lag=snap.kafka_lag,
+    )
+    alerts = evaluate_checkpoint_alerts(stalled_snap)
+    assert [(a.rule_id, a.severity) for a in alerts] == [("checkpoint.health", "critical")]
+
+
+def test_alert_deduplicator_rejects_corrupted_state_file(tmp_path):
+    bad_file = tmp_path / "broken_state.json"
+    bad_file.write_text("{invalid-json", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Corrupted alert deduplication state file"):
+        AlertDeduplicator(state_path=bad_file)

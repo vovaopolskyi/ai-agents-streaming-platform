@@ -18,6 +18,7 @@ monitoring, and AI diagnostics are future components.
 |   |-- __init__.py          # Package marker
 |   |-- config.py            # GeneratorConfig, env loading, and input validation
 |   |-- dev.py               # Cross-platform dev runner (Docker, tests, lint)
+|   |-- env.py               # Zero-dependency .env fallback loader for local CLIs
 |   |-- events.py            # Purchase, click, and view event schemas and factories
 |   |-- flink/               # Flink health, SQL validation, checkpoints, and recovery CLI
 |   |-- generator.py         # Event stream iterator and CLI entrypoint
@@ -94,8 +95,11 @@ python3 -m venv .venv
 .venv/bin/python -m ruff format --check .
 ```
 
-The development extra installs pytest and Ruff; the package has no runtime
-dependencies. Editable installation makes changes in `src/` available immediately.
+The development extra installs pytest and Ruff; `confluent-kafka>=2.13` is the
+only external runtime dependency (used by Kafka producer/consumer and lag
+adapters), while event generation, validation, Flink REST/checkpoints, MinIO/S3
+SigV4 storage, and alerting rely solely on Python 3.11+ standard library modules.
+Editable installation makes changes in `src/` available immediately.
 On Windows, Python 3.11/3.12 editable installations can fail if the project path
 contains characters outside the system encoding. The UTF-8 setting above handles
 terminal output, but does not fix that editable-install limitation. Create a new
@@ -173,7 +177,7 @@ On Linux/macOS you can also use `make up`, `make topics-list`, `make buckets-ini
 
 ```powershell
 $env:RUN_DOCKER_TESTS = '1'
-.\.venv\Scripts\python.exe -m pytest tests/test_docker_compose.py tests/test_kafka_integration.py tests/test_minio_integration.py tests/test_flink_smoke.py tests/test_flink_transformations.py tests/test_flink_recovery.py tests/test_s3_landing.py -v
+.\.venv\Scripts\python.exe -m pytest tests/test_docker_compose.py tests/test_kafka_integration.py tests/test_minio_integration.py tests/test_flink_smoke.py tests/test_flink_transformations.py tests/test_flink_recovery.py tests/test_s3_landing.py tests/test_monitoring_integration.py -v
 ```
 
 Validate Flink SQL scripts statically, inspect recovery/checkpoints/S3 files, or submit the initial streaming job:
@@ -236,13 +240,15 @@ The local foundation is ready when:
 - Tests check the event contract, field ranges, and generator behavior.
 - Tests and lint pass locally, with the same checks configured in CI.
 
-CI checks installation, tests, and lint on Linux with Python 3.11 and 3.14, and
-on Windows with Python 3.14. These checks cover the Day 1 foundation only.
+CI checks installation, unit tests, lint, and formatting on Linux with Python
+3.11 and 3.14, and on Windows with Python 3.14. Live Docker Compose integration
+tests (Kafka, Flink, MinIO, failover recovery, S3 reconciliation, and live
+monitoring) run locally when `RUN_DOCKER_TESTS=1` is set.
 
-The eventual streaming MVP needs a repeatable demonstration with input/output
-reconciliation, measured checkpoint recovery, a diagnostic recommendation tied to
-observed metrics, and documented throughput and operating-cost measurements.
-Those integration criteria have not been demonstrated by this local generator.
+The full MVP milestone still requires AI diagnostic agents tied to observed
+metrics, policy/approval workflows, end-to-end failure-injection reconciliation
+for exactly-once sign-off, and documented throughput and operating-cost
+measurements.
 
 ## Current limitations
 

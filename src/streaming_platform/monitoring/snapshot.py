@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -11,7 +10,12 @@ from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
 
-from streaming_platform.flink.health import FlinkClusterOverview, FlinkHealthError
+from streaming_platform.env import load_env_mapping
+from streaming_platform.flink.health import (
+    FlinkClusterOverview,
+    FlinkHealthError,
+    find_target_job,
+)
 from streaming_platform.flink.recovery import DEFAULT_JOB_NAME
 from streaming_platform.flink.rest_client import FlinkRestClient
 from streaming_platform.monitoring.flink_metrics import (
@@ -74,13 +78,20 @@ def collect_metrics_snapshot(
     """Collect a complete structured pipeline metrics snapshot."""
     client = FlinkRestClient(rest_url, timeout_s=timeout_s, opener=opener)
     cluster = client.get_overview()
-    job_health = read_job_health(client, job_id=job_id, job_name=job_name)
-    checkpoints = read_checkpoint_health(client, job_health.job_id, now_ms=now_ms)
-    backpressure = read_backpressure_metrics(client, job_health.job_id)
+    target = find_target_job({"jobs": client.list_jobs()}, job_id=job_id, job_name=job_name)
+    resolved_jid = target.get("jid")
+    if not isinstance(resolved_jid, str) or not resolved_jid:
+        raise FlinkHealthError("Matched Flink job entry missing 'jid'")
+    job_details = client.get_job_details(resolved_jid)
+
+    job_health = read_job_health(client, job_id=resolved_jid, job_details=job_details)
+    checkpoints = read_checkpoint_health(client, resolved_jid, now_ms=now_ms)
+    backpressure = read_backpressure_metrics(client, resolved_jid, job_details=job_details)
 
     kafka_lag: ConsumerLagSnapshot | None = None
     if not skip_kafka:
-        resolved_bootstrap = bootstrap_servers or os.environ.get(
+        env = load_env_mapping()
+        resolved_bootstrap = bootstrap_servers or env.get(
             "KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"
         )
         kafka_lag = observe_consumer_lag(

@@ -63,15 +63,22 @@ def read_job_health(
     *,
     job_id: str | None = None,
     job_name: str | None = DEFAULT_JOB_NAME,
+    job_details: dict[str, Any] | None = None,
 ) -> JobHealthStatus:
     """Read job state, durations, task status counts, and exceptions from Flink REST."""
-    jobs = client.list_jobs()
-    target = find_target_job({"jobs": jobs}, job_id=job_id, job_name=job_name)
-    resolved_jid = target.get("jid")
-    if not isinstance(resolved_jid, str) or not resolved_jid:
-        raise FlinkHealthError("Matched Flink job entry missing 'jid'")
-
-    details = client.get_job_details(resolved_jid)
+    if job_details is not None:
+        resolved_jid = job_id or job_details.get("jid")
+        if not isinstance(resolved_jid, str) or not resolved_jid:
+            raise FlinkHealthError("Provided Flink job details missing 'jid'")
+        details = job_details
+        target = details
+    else:
+        jobs = client.list_jobs()
+        target = find_target_job({"jobs": jobs}, job_id=job_id, job_name=job_name)
+        resolved_jid = target.get("jid")
+        if not isinstance(resolved_jid, str) or not resolved_jid:
+            raise FlinkHealthError("Matched Flink job entry missing 'jid'")
+        details = client.get_job_details(resolved_jid)
     name = details.get("name") or target.get("name")
     state = details.get("state") or target.get("state")
     if not isinstance(name, str) or not isinstance(state, str):
@@ -199,9 +206,11 @@ class BackpressureSummary:
 def read_backpressure_metrics(
     client: FlinkRestClient,
     job_id: str,
+    *,
+    job_details: dict[str, Any] | None = None,
 ) -> BackpressureSummary:
     """Read vertex-level backpressure, busy, and idle ratios from Flink REST."""
-    details = client.get_job_details(job_id)
+    details = job_details if job_details is not None else client.get_job_details(job_id)
     vertices_raw = details.get("vertices")
     if not isinstance(vertices_raw, list):
         raise FlinkHealthError(f"Job {job_id} details missing 'vertices' list")

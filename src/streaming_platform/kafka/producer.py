@@ -1,13 +1,13 @@
 """Kafka producer adapter wrapping confluent-kafka behind a testable interface."""
 
 import logging
-import os
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from confluent_kafka import Producer
 
+from streaming_platform.env import load_env_mapping
 from streaming_platform.events import StreamEvent
 from streaming_platform.kafka import require_non_empty
 from streaming_platform.kafka.serialization import serialize_event, serialize_key
@@ -72,7 +72,7 @@ class ProducerRetryPolicy:
 class KafkaProducerConfig:
     """Configuration for producing streaming events to Kafka."""
 
-    bootstrap_servers: str = "localhost:9092"
+    bootstrap_servers: str = "127.0.0.1:9092"
     topic: str = "purchases"
     client_id: str = "streaming-platform-producer"
     acks: str = "all"
@@ -99,8 +99,8 @@ class KafkaProducerConfig:
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "KafkaProducerConfig":
-        """Build KafkaProducerConfig from environment variables with defaults."""
-        env = os.environ if environ is None else environ
+        """Build KafkaProducerConfig from environment variables (or local .env)."""
+        env = load_env_mapping(environ)
         defaults = cls()
         return cls(
             bootstrap_servers=env.get("KAFKA_BOOTSTRAP_SERVERS", defaults.bootstrap_servers),

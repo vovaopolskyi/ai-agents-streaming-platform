@@ -22,6 +22,10 @@ FROM TABLE(
 )
 WHERE `event_type` = 'purchase'
   AND `event_time` IS NOT NULL
+  AND `event_id` IS NOT NULL
+  AND TRIM(`event_id`) <> ''
+  AND `schema_version` = '1.0'
   AND `user_id` IS NOT NULL
+  AND `user_id` >= 1
   AND `amount` > 0
 GROUP BY window_start, window_end, `user_id`;

@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -10,11 +9,48 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-DEFAULT_FLINK_REST_URL = "http://localhost:8081"
+from streaming_platform.env import load_env_mapping
+
+DEFAULT_FLINK_REST_URL = "http://127.0.0.1:8081"
+DEFAULT_FLINK_JOB_NAME = "streaming-platform-initial-job"
 
 
 class FlinkHealthError(RuntimeError):
     """Raised when the Flink REST API is unreachable or returns invalid data."""
+
+
+def find_target_job(
+    jobs_overview: dict[str, Any],
+    *,
+    job_id: str | None = None,
+    job_name: str | None = None,
+) -> dict[str, Any]:
+    """Select the newest matching job entry from /jobs/overview."""
+    jobs = jobs_overview.get("jobs")
+    if not isinstance(jobs, list) or not jobs:
+        raise FlinkHealthError("No Flink jobs found in /jobs/overview")
+
+    if job_id is not None:
+        for job in jobs:
+            if isinstance(job, dict) and job.get("jid") == job_id:
+                return job
+        raise FlinkHealthError(f"Flink job {job_id!r} not found in /jobs/overview")
+
+    target_name = job_name or DEFAULT_FLINK_JOB_NAME
+    matches = [job for job in jobs if isinstance(job, dict) and job.get("name") == target_name]
+    if not matches:
+        raise FlinkHealthError(f"No Flink job named {target_name!r} found in /jobs/overview")
+
+    def _start_time(entry: dict[str, Any]) -> int:
+        raw = entry.get("start-time")
+        return raw if isinstance(raw, int) and not isinstance(raw, bool) else -1
+
+    sorted_matches = sorted(matches, key=_start_time, reverse=True)
+    for preferred_state in ("RUNNING", "RESTARTING", "FAILING", "FAILED", "CANCELED"):
+        for job in sorted_matches:
+            if job.get("state") == preferred_state:
+                return job
+    return sorted_matches[0]
 
 
 @dataclass(frozen=True)
@@ -35,11 +71,8 @@ class FlinkClusterOverview:
 
 def resolve_flink_rest_url(rest_url: str | None = None) -> str:
     """Resolve and normalize the base Flink REST URL."""
-    raw = (
-        rest_url
-        if rest_url is not None
-        else os.environ.get("FLINK_REST_URL", DEFAULT_FLINK_REST_URL)
-    )
+    env = load_env_mapping()
+    raw = rest_url if rest_url is not None else env.get("FLINK_REST_URL", DEFAULT_FLINK_REST_URL)
     cleaned = raw.strip().rstrip("/")
     if not cleaned:
         raise ValueError("Flink REST URL must not be empty")

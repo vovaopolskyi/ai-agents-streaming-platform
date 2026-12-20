@@ -132,11 +132,21 @@ def observe_consumer_lag(
 
         partitions: list[PartitionLag] = []
         for tp in committed:
-            low, high = consumer.get_watermark_offsets(
+            if tp.error is not None:
+                raise KafkaLagError(
+                    f"Failed reading committed offset for "
+                    f"{cleaned_topic}-{tp.partition}: {tp.error}"
+                )
+            watermarks = consumer.get_watermark_offsets(
                 TopicPartition(cleaned_topic, tp.partition),
                 timeout=timeout_s,
                 cached=False,
             )
+            if watermarks is None:
+                raise KafkaLagError(
+                    f"Timed out fetching watermarks for {cleaned_topic}-{tp.partition}"
+                )
+            low, high = watermarks
             partitions.append(
                 compute_partition_lag(
                     topic=cleaned_topic,

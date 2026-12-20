@@ -168,3 +168,48 @@ def test_recovery_cli_restore_confirmed_executes_subprocess(monkeypatch):
     assert exit_code == 0
     assert len(recorded) == 1
     assert "/opt/flink/submit-sql.sh" in recorded[0]
+
+
+def test_find_target_job_prefers_newest_failed_over_older_canceled():
+    overview = {
+        "jobs": [
+            {
+                "jid": "old-canceled",
+                "name": "streaming-platform-initial-job",
+                "state": "CANCELED",
+                "start-time": 1000,
+            },
+            {
+                "jid": "new-failed",
+                "name": "streaming-platform-initial-job",
+                "state": "FAILED",
+                "start-time": 5000,
+            },
+        ]
+    }
+    assert recovery.find_target_job(overview)["jid"] == "new-failed"
+
+
+def test_recovery_cli_restore_supports_custom_sql_files_and_job_name(monkeypatch, capsys):
+    monkeypatch.setattr(recovery, "find_docker_executable", lambda: "docker")
+
+    exit_code = recovery.main(
+        [
+            "--action",
+            "restore",
+            "--job-name",
+            "streaming-platform-s3-landing",
+            "--savepoint-path",
+            "file:/opt/flink/checkpoints/checkpoints/job-2/chk-4",
+            "--sql-files",
+            "/opt/flink/sql/00_bootstrap.sql",
+            "/opt/flink/sql/01_kafka_source.sql",
+            "/opt/flink/sql/08_s3_raw_landing.sql",
+            "--dry-run",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert "FLINK_JOB_NAME=streaming-platform-s3-landing" in payload["command"]
+    assert "/opt/flink/sql/08_s3_raw_landing.sql" in payload["command"]

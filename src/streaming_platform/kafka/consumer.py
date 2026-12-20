@@ -2,13 +2,13 @@
 
 import logging
 import math
-import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from confluent_kafka import Consumer, KafkaError
 
+from streaming_platform.env import load_env_mapping
 from streaming_platform.events import StreamEvent
 from streaming_platform.kafka import require_non_empty
 from streaming_platform.kafka.serialization import deserialize_event
@@ -35,7 +35,7 @@ class ConsumerStats:
 class KafkaConsumerConfig:
     """Configuration for consuming streaming events from Kafka."""
 
-    bootstrap_servers: str = "localhost:9092"
+    bootstrap_servers: str = "127.0.0.1:9092"
     topics: tuple[str, ...] = ("purchases",)
     group_id: str = "streaming-platform-consumer"
     auto_offset_reset: str = "earliest"
@@ -69,8 +69,8 @@ class KafkaConsumerConfig:
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "KafkaConsumerConfig":
-        """Build KafkaConsumerConfig from environment variables with defaults."""
-        env = os.environ if environ is None else environ
+        """Build KafkaConsumerConfig from environment variables (or local .env)."""
+        env = load_env_mapping(environ)
         defaults = cls()
         raw_topics = env.get("KAFKA_TOPIC", "")
         topics = (
@@ -154,6 +154,7 @@ class KafkaEventConsumer:
         self._on_invalid_message = on_invalid_message
         self._logger = logger or logging.getLogger("streaming_platform.kafka.consumer")
         self._subscribed = False
+        self._last_invalid_raw_message: Any = None
         self.stats = ConsumerStats()
 
     def subscribe(self) -> None:
@@ -215,6 +216,7 @@ class KafkaEventConsumer:
             )
             if self._on_invalid_message is not None:
                 self._on_invalid_message(raw_msg, exc)
+                self._last_invalid_raw_message = raw_msg
                 return None
             raise
 
@@ -244,6 +246,7 @@ class KafkaEventConsumer:
         *,
         max_messages: int,
         empty_polls_limit: int = 5,
+        commit_invalid_messages: bool = True,
     ) -> int:
         """Process up to max_messages, committing each offset only after handler succeeds."""
         if max_messages < 0:
@@ -251,8 +254,18 @@ class KafkaEventConsumer:
         processed = 0
         empty_polls = 0
         while processed < max_messages and empty_polls < empty_polls_limit:
+            invalid_before = self.stats.invalid
+            self._last_invalid_raw_message = None
             consumed = self.poll_once()
             if consumed is None:
+                if self.stats.invalid > invalid_before:
+                    empty_polls = 0
+                    if commit_invalid_messages and self._last_invalid_raw_message is not None:
+                        self._transport.commit(
+                            message=self._last_invalid_raw_message,
+                            asynchronous=False,
+                        )
+                    continue
                 empty_polls += 1
                 continue
             empty_polls = 0

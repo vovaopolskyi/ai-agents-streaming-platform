@@ -98,3 +98,26 @@ def test_observe_consumer_lag_raises_when_topic_missing():
     with pytest.raises(KafkaLagError, match="metadata unavailable"):
         observe_consumer_lag(consumer_factory=lambda _: fake)
     assert fake.closed is True
+
+
+def test_observe_consumer_lag_raises_on_watermark_timeout_and_partition_error():
+    class _TimeoutWatermarksConsumer(_FakeLagConsumer):
+        def get_watermark_offsets(self, partition, timeout=-1, cached=False):
+            return None
+
+    fake_timeout = _TimeoutWatermarksConsumer(partitions=[0], committed={0: 0}, watermarks={})
+    with pytest.raises(KafkaLagError, match="Timed out fetching watermarks"):
+        observe_consumer_lag(consumer_factory=lambda _: fake_timeout)
+    assert fake_timeout.closed is True
+
+    class _PartitionErrorConsumer(_FakeLagConsumer):
+        def committed(self, partitions, timeout=-1):
+            return [
+                SimpleNamespace(topic=tp.topic, partition=tp.partition, offset=-1, error="err")
+                for tp in partitions
+            ]
+
+    fake_err = _PartitionErrorConsumer(partitions=[0], committed={}, watermarks={})
+    with pytest.raises(KafkaLagError, match="Failed reading committed offset"):
+        observe_consumer_lag(consumer_factory=lambda _: fake_err)
+    assert fake_err.closed is True

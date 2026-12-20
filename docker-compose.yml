@@ -67,6 +67,12 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:${FLINK_REST_PORT:-8081}:8081"
     command: jobmanager
@@ -75,6 +81,7 @@ services:
       - ./infra/flink/submit-sql.sh:/opt/flink/submit-sql.sh:ro
       - flink_checkpoints:/opt/flink/checkpoints
     environment:
+      S3_BUCKET: "${S3_BUCKET:-streaming-events}"
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
         jobmanager.memory.process.size: 1024m

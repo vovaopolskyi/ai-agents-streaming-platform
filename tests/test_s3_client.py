@@ -89,3 +89,18 @@ def test_s3_client_bucket_exists_handles_404_and_raises_other_errors():
     forbidden_client = S3Client(S3Config(), opener=forbidden_opener)
     with pytest.raises(S3StorageError, match="HTTP 403"):
         forbidden_client.bucket_exists()
+
+
+def test_ensure_bucket_sends_location_constraint_outside_us_east_1():
+    recorded = []
+
+    def opener(request, timeout: float = 10.0):
+        recorded.append(request)
+        if request.get_method() == "HEAD":
+            raise HTTPError(request.full_url, 404, "Not Found", {}, BytesIO(b""))
+        return _FakeHTTPResponse(status=200)
+
+    client = S3Client(S3Config(region="eu-central-1"), opener=opener)
+    assert client.ensure_bucket() is True
+    assert recorded[1].get_method() == "PUT"
+    assert b"<LocationConstraint>eu-central-1</LocationConstraint>" in (recorded[1].data or b"")

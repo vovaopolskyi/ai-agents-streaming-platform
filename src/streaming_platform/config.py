@@ -1,11 +1,11 @@
 """Configuration model for synthetic event generation."""
 
 import math
-import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from streaming_platform.env import load_env_mapping
 from streaming_platform.events import SUPPORTED_EVENT_TYPES
 from streaming_platform.logging_utils import parse_log_level
 
@@ -85,8 +85,8 @@ class GeneratorConfig:
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "GeneratorConfig":
-        """Build a GeneratorConfig from environment variables with defaults."""
-        env = os.environ if environ is None else environ
+        """Build a GeneratorConfig from environment variables (or local .env) with defaults."""
+        env = load_env_mapping(environ)
         defaults = cls()
 
         raw_count = env.get("GENERATOR_COUNT", "").strip()
