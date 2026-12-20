@@ -46,6 +46,13 @@ def test_flink_s3_plugin_and_sink_sql_are_configured():
     assert "'path' = 's3a://streaming-events/raw'" in sink_sql
     assert "'format' = 'json'" in sink_sql
     assert "PARTITIONED BY (`dt`, `hr`)" in sink_sql
+    assert "`schema_version` = '1.0'" in sink_sql
+    assert "`user_id` >= 1" in sink_sql
+    assert "`amount` >= 1" in sink_sql
+
+    submit_script = (REPO_ROOT / "infra" / "flink" / "submit-sql.sh").read_text(encoding="utf-8")
+    assert "S3_BUCKET" in submit_script
+    assert "SET 'pipeline.name'" in submit_script
 
 
 def test_compose_renders_minio_service_when_docker_available():

@@ -38,7 +38,26 @@ SELECT
     DATE_FORMAT(`event_time`, 'yyyy-MM-dd') AS `dt`,
     DATE_FORMAT(`event_time`, 'HH') AS `hr`
 FROM kafka_events_raw
-WHERE `event_id` IS NOT NULL
-  AND `event_type` IS NOT NULL
+WHERE `event_time` IS NOT NULL
+  AND `event_id` IS NOT NULL
+  AND TRIM(`event_id`) <> ''
+  AND `schema_version` = '1.0'
   AND `user_id` IS NOT NULL
-  AND `event_time` IS NOT NULL;
+  AND `user_id` >= 1
+  AND (
+    (`event_type` = 'purchase' AND `amount` IS NOT NULL AND `amount` >= 1)
+    OR (
+      `event_type` = 'click'
+      AND `page` IS NOT NULL
+      AND TRIM(`page`) <> ''
+      AND `element` IS NOT NULL
+      AND TRIM(`element`) <> ''
+    )
+    OR (
+      `event_type` = 'view'
+      AND `page` IS NOT NULL
+      AND TRIM(`page`) <> ''
+      AND `duration_ms` IS NOT NULL
+      AND `duration_ms` >= 0
+    )
+  );

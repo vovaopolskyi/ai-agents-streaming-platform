@@ -29,4 +29,26 @@ FROM TABLE(
     TUMBLE(TABLE kafka_events_raw, DESCRIPTOR(event_time), INTERVAL '1' MINUTE)
 )
 WHERE `event_time` IS NOT NULL
+  AND `event_id` IS NOT NULL
+  AND TRIM(`event_id`) <> ''
+  AND `schema_version` = '1.0'
+  AND `user_id` IS NOT NULL
+  AND `user_id` >= 1
+  AND (
+    (`event_type` = 'purchase' AND `amount` IS NOT NULL AND `amount` >= 1)
+    OR (
+      `event_type` = 'click'
+      AND `page` IS NOT NULL
+      AND TRIM(`page`) <> ''
+      AND `element` IS NOT NULL
+      AND TRIM(`element`) <> ''
+    )
+    OR (
+      `event_type` = 'view'
+      AND `page` IS NOT NULL
+      AND TRIM(`page`) <> ''
+      AND `duration_ms` IS NOT NULL
+      AND `duration_ms` >= 0
+    )
+  )
 GROUP BY window_start, window_end;

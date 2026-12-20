@@ -76,5 +76,14 @@ for file in ${SQL_FILES}; do
   fi
 done
 
+if [ -n "${S3_BUCKET:-}" ] && [ "${S3_BUCKET}" != "streaming-events" ]; then
+  if ! printf '%s' "${S3_BUCKET}" | grep -Eq '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'; then
+    echo "Invalid S3_BUCKET name: ${S3_BUCKET}" >&2
+    exit 1
+  fi
+  sed "s|s3a://streaming-events/|s3a://${S3_BUCKET}/|g" "${COMBINED_SQL}" > "${COMBINED_SQL}.tmp"
+  mv "${COMBINED_SQL}.tmp" "${COMBINED_SQL}"
+fi
+
 echo "Submitting Flink SQL statements from: ${SQL_FILES}"
 /opt/flink/bin/sql-client.sh -f "${COMBINED_SQL}"
