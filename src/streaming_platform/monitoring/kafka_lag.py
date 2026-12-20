@@ -1,5 +1,6 @@
 """Observe Kafka consumer-group lag across partitions without consuming messages."""
 
+import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -106,8 +107,8 @@ def observe_consumer_lag(
     cleaned_bootstrap = require_non_empty(bootstrap_servers, "bootstrap_servers")
     cleaned_topic = require_non_empty(topic, "topic")
     cleaned_group = require_non_empty(group_id, "group_id")
-    if timeout_s <= 0:
-        raise ValueError("timeout_s must be positive")
+    if isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0:
+        raise ValueError("timeout_s must be a positive finite number")
 
     factory = consumer_factory or (lambda conf: Consumer(conf))
     consumer = factory(

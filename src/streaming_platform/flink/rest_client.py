@@ -1,5 +1,6 @@
 """Read-only Apache Flink JobManager REST API client."""
 
+import math
 from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.parse import quote
@@ -32,8 +33,8 @@ class FlinkRestClient:
         timeout_s: float = 5.0,
         opener: Callable[..., Any] = urlopen,
     ) -> None:
-        if timeout_s <= 0:
-            raise ValueError("timeout_s must be positive")
+        if isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0:
+            raise ValueError("timeout_s must be a positive finite number")
         self.base_url = resolve_flink_rest_url(rest_url)
         self.timeout_s = timeout_s
         self._opener = opener

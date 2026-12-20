@@ -121,3 +121,9 @@ def test_observe_consumer_lag_raises_on_watermark_timeout_and_partition_error():
     with pytest.raises(KafkaLagError, match="Failed reading committed offset"):
         observe_consumer_lag(consumer_factory=lambda _: fake_err)
     assert fake_err.closed is True
+
+
+def test_observe_consumer_lag_rejects_non_finite_or_boolean_timeout():
+    for bad_timeout in (float("nan"), float("inf"), 0.0, -1.0, True):
+        with pytest.raises(ValueError, match="positive finite number"):
+            observe_consumer_lag(timeout_s=bad_timeout)

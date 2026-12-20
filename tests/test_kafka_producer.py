@@ -165,6 +165,10 @@ def test_retry_policy_config_mapping_and_validation():
     with pytest.raises(ValueError, match="retries must be a non-negative integer"):
         ProducerRetryPolicy(retries=-1)
 
+    for bad_backoff in (float("nan"), float("inf"), -0.1, True):
+        with pytest.raises(ValueError, match="buffer_backoff_s"):
+            ProducerRetryPolicy(buffer_backoff_s=bad_backoff)
+
 
 def test_producer_retries_and_recovers_on_transient_buffer_error():
     class FlakyBufferTransport(RecordingTransport):

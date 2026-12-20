@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -94,6 +95,8 @@ def fetch_flink_payload(
     opener: Callable[..., Any] = urlopen,
 ) -> Any:
     """Perform an HTTP GET request against a Flink REST API JSON endpoint."""
+    if isinstance(timeout_s, bool) or not math.isfinite(timeout_s) or timeout_s <= 0:
+        raise ValueError("timeout_s must be a positive finite number")
     base_url = resolve_flink_rest_url(rest_url)
     normalized_path = path if path.startswith("/") else f"/{path}"
     endpoint = f"{base_url}{normalized_path}"

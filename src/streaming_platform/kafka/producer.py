@@ -1,6 +1,7 @@
 """Kafka producer adapter wrapping confluent-kafka behind a testable interface."""
 
 import logging
+import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -64,8 +65,12 @@ class ProducerRetryPolicy:
                 raise ValueError(f"{name} must be a non-negative integer")
         if isinstance(self.delivery_timeout_ms, bool) or self.delivery_timeout_ms < 1000:
             raise ValueError("delivery_timeout_ms must be at least 1000")
-        if isinstance(self.buffer_backoff_s, bool) or self.buffer_backoff_s < 0:
-            raise ValueError("buffer_backoff_s must be non-negative")
+        if (
+            isinstance(self.buffer_backoff_s, bool)
+            or not math.isfinite(self.buffer_backoff_s)
+            or self.buffer_backoff_s < 0
+        ):
+            raise ValueError("buffer_backoff_s must be a non-negative finite number")
 
 
 @dataclass(frozen=True)
